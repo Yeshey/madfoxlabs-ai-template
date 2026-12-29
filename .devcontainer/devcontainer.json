@@ -1,10 +1,18 @@
 {
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": {
+      "label": "Play Games (Browser)",
+      "onAutoForward": "notify"
+    }
+  },
+  "postStartCommand": "nohup python3 -m http.server 8000 --bind 0.0.0.0 </dev/null >/tmp/madfox-http.log 2>&1 &",
   "customizations": {
     "vscode": {
       "extensions": [
         "GitHub.copilot",
         "GitHub.copilot-chat",
-        "ms-vscode.live-preview"
+        "ritwickdey.LiveServer"
       ]
     }
   }

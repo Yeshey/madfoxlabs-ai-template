@@ -1,0 +1,9 @@
+{
+  "files.exclude": {
+    ".github": true,
+    ".devcontainer": true,
+    ".vscode": true,
+    "AGENTS.md": true,
+    "tutorials/*/INSTRUCTIONS.md": true
+  }
+}

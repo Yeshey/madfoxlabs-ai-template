@@ -21,8 +21,12 @@ One GitHub Codespace for the whole 12-week AI curriculum! Every tutorial's instr
 2. Your AI will show a **numbered tutorial menu** and wait until you pick today's tutorial number (for example, `1`).
 3. **Working on a different tutorial later?** Click the **`+` (New Chat)** button at the top of Copilot Chat (or `Ctrl+Shift+P` / `Cmd+Shift+P` -> `Chat: New Chat`) and pick the new number!
 
+## How to View & Play Your HTML Files
+- Open the **`Ports`** tab at the bottom -> click the **globe icon** next to **`Play Games (Browser)` (Port 8000)** -> click into your tutorial folder and open your `.html` file!
+- *Or* right-click an `.html` file -> **`Open with Live Server`** (once Live Server finishes loading).
+
 ## Folders
-- `tutorials/week-01-snake/` – Snake Game with Socratic Mode (**build `snake.html` from scratch with your AI!**)
+- `tutorials/week-01-mini-game/` – Agent Basics: Mini Game (Socratic Mode)
 - `tutorials/week-02-harness-skills/` – Harness Engineering 1: Skills & Feedback Loops
 - `tutorials/week-03-harness-rules-mcp/` – Harness Engineering 2: Rules & MCPs
 - `tutorials/week-04-harness-guardrails-subagents/` – Harness Engineering 3: Guardrails & Subagents
