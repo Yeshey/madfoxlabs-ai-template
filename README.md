@@ -22,7 +22,7 @@ One GitHub Codespace for the whole 12-week AI curriculum! Every tutorial's instr
 3. **Working on a different tutorial later?** Click the **`+` (New Chat)** button at the top of Copilot Chat (or `Ctrl+Shift+P` / `Cmd+Shift+P` -> `Chat: New Chat`) and pick the new number!
 
 ## Folders
-- `tutorials/week-01-snake/` – Snake Game with Socratic Mode (**ready & playable!**)
+- `tutorials/week-01-snake/` – Snake Game with Socratic Mode (**build `snake.html` from scratch with your AI!**)
 - `tutorials/week-02-harness-skills/` – Harness Engineering 1: Skills & Feedback Loops
 - `tutorials/week-03-harness-rules-mcp/` – Harness Engineering 2: Rules & MCPs
 - `tutorials/week-04-harness-guardrails-subagents/` – Harness Engineering 3: Guardrails & Subagents
