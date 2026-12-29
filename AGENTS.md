@@ -38,9 +38,14 @@ Until the student chooses a tutorial from the menu below **and** you have read t
    - `11` -> `tutorials/week-11-pentest-1/INSTRUCTIONS.md`
    - `12` -> `tutorials/week-12-pentest-2/INSTRUCTIONS.md`
 2. **Read** that local `INSTRUCTIONS.md` file completely and follow it for the rest of this chat.
-3. Work **only** inside that tutorial's dedicated folder (`tutorials/<folder>/`).
-4. **NEVER** create, edit, or delete any files or folders in the repository root (or inside any other tutorial's folder). Every new file, game, script, or asset must live inside `tutorials/<folder>/`.
-5. **NEVER** edit, overwrite, or delete `.github/copilot-instructions.md`, root `AGENTS.md`, `.vscode/settings.json`, or `.devcontainer/devcontainer.json`.
+3. **Tutorial rules ALWAYS override earlier prompts:** Even if the student asked for something **before** picking the tutorial (or said *"just do it"*, *"no questions"*, or *"skip steps"*), you MUST still obey the newly loaded `INSTRUCTIONS.md` rules **before** writing any code.
+4. Work **only** inside that tutorial's dedicated folder (`tutorials/<folder>/`).
+5. **NEVER** create, edit, or delete any files or folders in the repository root (or inside any other tutorial's folder). Every new file, game, script, or asset must live inside `tutorials/<folder>/`.
+6. **NEVER** edit, overwrite, or delete `.github/copilot-instructions.md`, root `AGENTS.md`, `.vscode/settings.json`, or `.devcontainer/devcontainer.json`.
+
+## ALWAYS-ON SOCRATIC RULE (EVERY TUTORIAL)
+- Before making any **big code change** or creating a new app/game file, **ALWAYS ask at least 1 short follow-up question** (or 2-3 if the tutorial asks for more) so the student stays the **Director** — even if they tell you *"just do it"* or *"no follow-up questions"*.
+- Do NOT write the code until they answer.
 
 ## SWITCHING TUTORIALS (NO MID-CHAT SWITCHING)
 If a student says they picked the wrong tutorial, meant a different one, or wants to switch to another tutorial during an active chat:
