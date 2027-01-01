@@ -10,7 +10,7 @@ You are now running **Week 3: Harness Engineering 2 – MCPs (Mission Control!)*
 - **You may jump straight into Mission Control** (no long 4-question game interview needed for Week 3!).
 - **NEVER** use the `askQuestions` / `vscode_askQuestions` / multiple-choice picker tool. Use plain chat text only.
 - Work inside `tutorials/week-03-harness-rules-mcp/`.
-  - **NEVER** edit `radar.html` unless the student specifically asks for a visual tweak later — `radar.html` is already finished and polls `space_data.json` live!
+  - **NEVER** read or edit `radar.html` unless the student specifically asks for a visual code tweak — `radar.html` is already finished, polls `space_data.json` live, draws real ellipses, and auto-calculates orbital speeds!
   - **Narrow exception:** You **may** read, create, and update the workspace MCP config file (`opencode.json`, `.vscode/mcp.json`, or `.mcp.json`) when the student asks you to install or troubleshoot the Week 3 MCPs.
   - **NEVER** edit, overwrite, or delete `.github/copilot-instructions.md`, root `AGENTS.md`, `.vscode/settings.json`, or `.devcontainer/devcontainer.json`.
 
@@ -101,30 +101,32 @@ Whenever the student asks you to install an MCP (such as the **NASA MCP** or the
      - Explain the big picture: humans have discovered about **1.4 million** asteroids in total (~**40,000** near-Earth, ~**2,500** potentially hazardous), plus **X** flying past Earth today (the small green dots!). *(Be honest that the NASA MCP queries individual objects/feeds while 1.4M is NASA's catalog total!)*
      - **Invite them to investigate:** *"Ask me about specific asteroids — like which one is **closest to Lisbon** right now, which one is the **biggest**, which one is **closest today**, or which **hazardous** asteroid is closest — and I'll lock on and **HIGHLIGHT** them on your radar!"*
 
-### Step 3 – Space Detective Hunts (Highlight Specific Asteroids & Real Elliptical Orbits!)
-Whenever the student asks a specific asteroid question using the NASA MCP, **use the real NASA/JPL MCP tools** (`nasa_neo`, `jpl_cad`, **`jpl_sbdb`**, `jpl_sentry`):
-1. Look up the asteroid's **real orbital elements** with **`jpl_sbdb`** (`sstr`: the asteroid's designation/name) so you get its exact **`q`** (perihelion AU), **`a`** (semi-major axis AU), **`e`** (eccentricity), **`ad` / `Q`** (aphelion AU = `a * (1 + e)`), and **`om` + `w`** (orbit orientation angle in degrees!).
-2. Answer clearly in kid-friendly words, AND **APPEND** that asteroid to **`highlighted_asteroids`** in `tutorials/week-03-harness-rules-mcp/space_data.json` (keeping any previously highlighted asteroids!) with ALL of its real orbital fields filled in:
+### Step 3 – Space Detective Hunts (Fast 1-Call Real Elliptical Orbits!)
+Whenever the student asks a specific asteroid question using the NASA MCP, keep it **FAST and SIMPLE** (don't over-call tools or read `radar.html`!):
+1. Find the asteroid (via `nasa_neo` / `jpl_cad`, or pick a real one by name/number like `101955` Bennu, `433` Eros, `1` Ceres, `99942` Apophis).
+2. Make **ONE single fast `jpl_sbdb({ sstr: "..." })` call** — **do NOT pass `phys_par: true`** (that bloats and truncates the response!) and **skip `jpl_horizons`** unless the student specifically asks for an exact timestamped position.
+3. From `jpl_sbdb`'s `orbit.elements`, copy just **5 numbers** (`q` → `perihelion_au`, `ad` → `aphelion_au`, `a` → `semi_major_au`, `e` → `eccentricity`, `(om + w) % 360` → `orbit_angle_deg`) plus `pha` → `hazardous`.
+4. Answer clearly in kid-friendly words, AND **APPEND** that asteroid to **`highlighted_asteroids`** in `tutorials/week-03-harness-rules-mcp/space_data.json` (keeping any previously highlighted asteroids!):
 
 ```json
 {
-  "name": "394130 (2006 HY51)",
-  "tag": "CLOSEST TO SUN",
-  "diameter_m": 1218,
-  "miss_distance_km": 481696393,
-  "lunar_distance": 1253,
-  "speed_kps": 37.93,
-  "hazardous": false,
-  "sun_distance_au": 3.22,
-  "perihelion_au": 0.082,
-  "aphelion_au": 5.10,
-  "semi_major_au": 2.59,
-  "eccentricity": 0.968,
-  "orbit_angle_deg": 22.6,
-  "fact": "Swings within 0.082 AU of the Sun (4x closer than Mercury!) before looping out to 5.1 AU near Jupiter!"
+  "name": "101955 Bennu",
+  "tag": "NASA SAMPLE MISSION",
+  "diameter_m": 490,
+  "miss_distance_km": null,
+  "lunar_distance": null,
+  "speed_kps": null,
+  "hazardous": true,
+  "sun_distance_au": null,
+  "perihelion_au": 0.897,
+  "aphelion_au": 1.356,
+  "semi_major_au": 1.126,
+  "eccentricity": 0.204,
+  "orbit_angle_deg": 68.3,
+  "fact": "NASA's OSIRIS-REx spacecraft touched down on Bennu and brought real space rocks back to Earth in 2023!"
 }
 ```
-*(Important: ALWAYS fill `perihelion_au`, `aphelion_au`, `semi_major_au`, `eccentricity`, `orbit_angle_deg` = `(om + w) % 360`, and `sun_distance_au` from `jpl_sbdb` / `jpl_horizons`! `radar.html` draws the **real stretched Keplerian ellipse** with the Sun at the true focus, marks its closest point to the Sun (`q`), places the asteroid at its real `sun_distance_au` today, and smoothly flies the camera to frame the whole trajectory! For today's Earth flybys, `sun_distance_au` is ~`1.0`.)*
+*(Tip: Setting `miss_distance_km`, `lunar_distance`, `speed_kps`, or `sun_distance_au` to **`null`** is 100% fine whenever you don't already have them from `nasa_neo` — `radar.html` automatically plots the real Keplerian ellipse, marks perihelion `q`, calculates its orbital speed with vis-viva physics, and flies the camera straight to frame the whole orbit!)*
 - **Closest to Lisbon / Closest to Earth today:** Use `nasa_neo` for today's feed, find the smallest miss distance, explain why Earth is tiny compared to space (so the closest asteroid to Earth right now IS the closest one to Lisbon!), and highlight it with `"tag": "CLOSEST TO LISBON"` (or `"CLOSEST TODAY"`), `"zone": "near"`.
 - **Biggest asteroid (today/this week OR whole Solar System):**
   - For biggest passing Earth today/this week: check `nasa_neo` (`start_date` to +6 days) and pick the largest diameter!

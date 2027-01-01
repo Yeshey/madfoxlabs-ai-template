@@ -1101,10 +1101,19 @@
       const missKm = parseNum(raw.miss_distance_km ?? raw.distance_km ?? raw.miss_km ?? raw.distance);
       let lunarDist = parseNum(raw.lunar_distance ?? raw.miss_distance_ld ?? raw.ld);
       if (lunarDist == null && missKm != null) lunarDist = +(missKm / 384400).toFixed(2);
-      const speedKps = parseNum(raw.speed_kps ?? raw.velocity_kps ?? raw.speed_km_s ?? raw.velocity_km_s);
+      let speedKps = parseNum(raw.speed_kps ?? raw.velocity_kps ?? raw.speed_km_s ?? raw.velocity_km_s);
       const hazardous = parseBool(raw.hazardous ?? raw.is_hazardous ?? raw.potentially_hazardous ?? /hazard/i.test(tag));
       const fact = String(raw.fact || raw.note || raw.summary || raw.reason || "").trim();
       const orbit = inferTrueOrbit(raw, name, tag, missKm, lunarDist, idx);
+
+      // Auto-compute orbital speed via vis-viva (v = 29.78 * sqrt(2/r - 1/a) km/s) if agent omitted speed_kps!
+      if (speedKps == null) {
+        if (orbit.kind === "ellipse" && orbit.a > 0 && orbit.au > 0) {
+          speedKps = +(29.78 * Math.sqrt(Math.max(0.01, (2 / orbit.au) - (1 / orbit.a)))).toFixed(1);
+        } else if (orbit.kind === "heliocentric" && orbit.au > 0) {
+          speedKps = +(29.78 / Math.sqrt(orbit.au)).toFixed(1);
+        }
+      }
 
       return { name, tag, diameterM, missKm, lunarDist, speedKps, hazardous, fact, orbit };
     }
@@ -1209,6 +1218,49 @@
         return a.lunarDist != null ? `${base} (${a.lunarDist} Moons)` : base;
       }
       return `${a.orbit.earthDistAU.toFixed(2)} AU from Earth`;
+    }
+
+    // Real Keplerian propagation from NASA/JPL orbital elements (heliocentric ecliptic)
+    function solveKepler(meanAnomRad, ecc) {
+      let M = meanAnomRad % (Math.PI * 2);
+      if (M < 0) M += Math.PI * 2;
+      let E = M;
+      for (let k = 0; k < 10; k++) {
+        const f = E - ecc * Math.sin(E) - M;
+        const fp = 1 - ecc * Math.cos(E);
+        E -= f / fp;
+      }
+      return E;
+    }
+
+    function orbitPointFromEccentric(orbit, E) {
+      const a = orbit.a, e = orbit.e;
+      const xp = a * (Math.cos(E) - e);
+      const yp = a * Math.sqrt(Math.max(0, 1 - e * e)) * Math.sin(E);
+      const i = orbit.i * Math.PI / 180;
+      const om = orbit.om * Math.PI / 180;
+      const w = orbit.w * Math.PI / 180;
+      const cw = Math.cos(w), sw = Math.sin(w), co = Math.cos(om), so = Math.sin(om);
+      const ci = Math.cos(i), si = Math.sin(i);
+      const x = xp * (cw * co - sw * so * ci) + yp * (-sw * co - cw * so * ci);
+      const y = xp * (cw * so + sw * co * ci) + yp * (-sw * so + cw * co * ci);
+      const z = xp * (sw * si) + yp * (cw * si);
+      return { x, y, z };
+    }
+
+    function orbitPositionAU(orbit, jd) {
+      const n = orbit.n != null ? orbit.n : (orbit.period ? 360 / orbit.period : 0);
+      const epoch = orbit.epoch != null ? orbit.epoch : jd;
+      const Mdeg = orbit.ma + n * (jd - epoch);
+      const E = solveKepler(Mdeg * Math.PI / 180, orbit.e);
+      return orbitPointFromEccentric(orbit, E);
+    }
+
+    function orbitAuToWorld(xAu, yAu) {
+      const rxy = Math.hypot(xAu, yAu);
+      if (rxy < 1e-9) return { x: 0, y: 0, rxy };
+      const rw = auToRadius(rxy);
+      return { x: (xAu / rxy) * rw, y: (yAu / rxy) * rw, rxy };
     }
 
     function tagTheme(item) {
@@ -1433,6 +1485,7 @@
     function drawHeliocentric(now) {
       const w = canvas.width;
       const h = canvas.height;
+      const jdNow = Date.now() / 86400000 + 2440587.5;
 
       const earth = getEarthWorldPos(now);
       if (cam.mode === "earth") {
