@@ -70,7 +70,7 @@ Whenever the student asks you to install an MCP (such as the **NASA MCP** or the
 ### Step 2 – Connect NASA MCP & Light Up the Whole Asteroid Nebula!
 - Once the NASA MCP (`nasa_neo`, `nasa_apod`, `jpl_cad`, `jpl_sbdb`) is connected and the student asks you to scan the sky:
   1. Call **`nasa_neo`** (for today's flybys) and **`nasa_apod`** (for today's Astronomy Picture of the Day).
-  2. Save the live sky scan into **`tutorials/week-03-harness-rules-mcp/space_data.json`** with **`highlighted_asteroids: []`** (leave `highlighted_asteroids` empty at first so the student sees the **whole 1.4-million-asteroid nebula + today's small green dots** — NOT giant highlighted cards yet!):
+  2. Create or update **`tutorials/week-03-harness-rules-mcp/space_data.json`** with the live sky scan and **`highlighted_asteroids: []`** (leave `highlighted_asteroids` empty at first so the student sees the **whole 1.4-million-asteroid nebula + today's small green dots** — NOT giant highlighted cards yet!):
 
 ```json
 {

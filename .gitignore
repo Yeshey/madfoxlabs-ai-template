@@ -1,0 +1,33 @@
+# MCP configs created by students/agents during Week 3
+opencode.json
+opencode.jsonc
+.mcp.json
+.vscode/mcp.json
+
+# Week 1 — student-created mini games & assets (HTML/CSS/JS/images/etc.)
+tutorials/week-01-mini-game/*
+!tutorials/week-01-mini-game/INSTRUCTIONS.md
+!tutorials/week-01-mini-game/README.md
+
+# Week 2 — student-created Skills & Alien Vault runtime files
+.agents/skills/*
+!.agents/skills/.gitkeep
+tutorials/week-02-harness-skills/alien_passport.txt
+tutorials/week-02-harness-skills/vault_status.json
+
+# Week 3 — student-generated live NASA data & 8-bit chiptune audio
+tutorials/week-03-harness-rules-mcp/space_data.json
+tutorials/week-03-harness-rules-mcp/*.wav
+tutorials/week-03-harness-rules-mcp/*.mid
+tutorials/week-03-harness-rules-mcp/*.midi
+tutorials/week-03-harness-rules-mcp/RULES.md
+
+# Playground — student free-build creations
+tutorials/playground/*
+!tutorials/playground/INSTRUCTIONS.md
+!tutorials/playground/README.md
+
+# Python / OS / Editor junk
+__pycache__/
+*.pyc
+.DS_Store
