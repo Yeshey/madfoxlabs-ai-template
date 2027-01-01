@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """
 MadFoxLabs Week 2 — The Locked Alien Vault (Planet Zorgon-7)
-Checks a 3-part Alien Passport file without storing plaintext secrets.
+Checks a 3-part Alien Passport file without storing plaintext secrets,
+and updates vault_status.json so vault.html animates live in the browser!
 """
 
 from __future__ import annotations
 
+import datetime
 import hashlib
+import json
 import pathlib
 import sys
 
@@ -14,142 +17,6 @@ SALT = "madfox-zorgon-v1:"
 EXPECTED_ID_HASH = "9fe10315e3bc94d0dad88cb898b3645faea612c6fcfa5be86fda4022c2fa90f7"
 EXPECTED_SEAL_HASH = "796aac9b604c6833bddddb235e9d941ea94517700b2d115d3dd39e70303ad073"
 EXPECTED_RIDDLE_HASH = "18d84fdce8efbc7dd532efdab597cfbd7880750c5bb1f300a6b4818ddd09d078"
-
-TROPHY_HTML = """<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Alien Vault Unlocked!</title>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-      background: radial-gradient(circle at top, #1f2a48, #0b1020);
-      color: #f8fafc;
-      font-family: system-ui, -apple-system, sans-serif;
-      text-align: center;
-      padding: 20px;
-    }
-    canvas#confetti {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-    }
-    .card {
-      position: relative;
-      z-index: 2;
-      max-width: 560px;
-      width: 100%;
-      padding: 24px 28px;
-      border-radius: 18px;
-      background: rgba(15, 23, 42, 0.88);
-      border: 3px solid #ff7a2f;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
-    }
-    h1 { margin: 0 0 6px; color: #4ade80; font-size: 30px; }
-    .sub { margin: 0 0 14px; color: #cbd5e1; font-size: 16px; }
-    .trophy { font-size: 56px; margin: 4px 0 8px; }
-    #arena {
-      position: relative;
-      width: 100%;
-      height: 220px;
-      border-radius: 12px;
-      background: #0f172a;
-      border: 2px dashed #38bdf8;
-      overflow: hidden;
-      margin-top: 10px;
-    }
-    #star {
-      position: absolute;
-      font-size: 34px;
-      background: none;
-      border: none;
-      cursor: pointer;
-      transition: transform 0.1s ease;
-    }
-    #star:hover { transform: scale(1.2); }
-    .hud { font-weight: 700; color: #fbbf24; margin-top: 8px; }
-  </style>
-</head>
-<body>
-  <canvas id="confetti"></canvas>
-  <div class="card">
-    <div class="trophy">&#x1F3C6;&#x1F6F8;</div>
-    <h1>VAULT UNLOCKED!</h1>
-    <p class="sub">Greetings, Certified Alien Diplomat! Your <strong>Skill</strong> cracked the 3-part Zorgon-7 handshake.</p>
-    <div class="hud">Bonus Mini-Game &mdash; Catch the Alien Star! Score: <span id="score">0</span></div>
-    <div id="arena">
-      <button id="star" type="button" aria-label="Catch star">&#x2B50;</button>
-    </div>
-  </div>
-
-  <script>
-    // Confetti!
-    const c = document.getElementById("confetti");
-    const ctx = c.getContext("2d");
-    const colors = ["#ff7a2f", "#4ade80", "#38bdf8", "#facc15", "#f472b6"];
-    let pieces = [];
-    function resize() { c.width = innerWidth; c.height = innerHeight; }
-    addEventListener("resize", resize);
-    resize();
-    for (let i = 0; i < 120; i++) {
-      pieces.push({
-        x: Math.random() * c.width,
-        y: Math.random() * c.height - c.height,
-        w: 6 + Math.random() * 8,
-        h: 6 + Math.random() * 8,
-        vy: 1.8 + Math.random() * 3.2,
-        vx: (Math.random() - 0.5) * 2,
-        color: colors[i % colors.length],
-        rot: Math.random() * Math.PI * 2
-      });
-    }
-    function tick() {
-      ctx.clearRect(0, 0, c.width, c.height);
-      for (const p of pieces) {
-        p.x += p.vx; p.y += p.vy; p.rot += 0.05;
-        if (p.y > c.height + 20) { p.y = -20; p.x = Math.random() * c.width; }
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rot);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
-        ctx.restore();
-      }
-      requestAnimationFrame(tick);
-    }
-    tick();
-
-    // Mini-game
-    const arena = document.getElementById("arena");
-    const star = document.getElementById("star");
-    const scoreEl = document.getElementById("score");
-    let score = 0;
-    function moveStar() {
-      const maxX = Math.max(10, arena.clientWidth - 52);
-      const maxY = Math.max(10, arena.clientHeight - 52);
-      star.style.left = Math.floor(Math.random() * maxX) + "px";
-      star.style.top = Math.floor(Math.random() * maxY) + "px";
-    }
-    star.addEventListener("click", () => {
-      score += 1;
-      scoreEl.textContent = score;
-      moveStar();
-    });
-    moveStar();
-    setInterval(moveStar, 1400);
-  </script>
-</body>
-</html>
-"""
 
 
 def _digest(kind: str, value: str) -> str:
@@ -182,6 +49,25 @@ def parse_passport(text: str) -> tuple[str, str, str]:
     return passport_id, "\n".join(seal_lines), riddle
 
 
+def write_status(here: pathlib.Path, state: str, message: str, checks: dict[str, bool | None]) -> None:
+    status_path = here / "vault_status.json"
+    attempts = 0
+    if status_path.exists():
+        try:
+            old = json.loads(status_path.read_text(encoding="utf-8"))
+            attempts = int(old.get("attempts", 0))
+        except Exception:
+            attempts = 0
+    payload = {
+        "state": state,
+        "attempts": attempts + 1,
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "message": message,
+        "checks": checks,
+    }
+    status_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
 def alarm(reasons: list[str]) -> None:
     print("=" * 56)
     print("  *** INTRUDER ALERT! EARTHLING DETECTED! ***")
@@ -190,7 +76,8 @@ def alarm(reasons: list[str]) -> None:
     for reason in reasons:
         print(f"  [X] {reason}")
     print("-" * 56)
-    print("  Hint: You need the 'alien-diplomat' Skill (Field Manual).")
+    print("  Hint: Each lock needs its own Skill inside .agents/skills/<skill-name>/SKILL.md")
+    print("  Check vault.html in your browser to see the alarm!")
     print("=" * 56)
 
 
@@ -199,26 +86,41 @@ def main() -> int:
     passport_path = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else here / "alien_passport.txt"
 
     if not passport_path.exists():
+        checks = {"id": False, "seal": False, "riddle": False}
+        write_status(here, "alarm", "No Alien Passport found! INTRUDER ALERT! EARTHLING DETECTED!", checks)
         alarm([f"No passport file found at: {passport_path.name}"])
         return 1
 
     passport_id, seal_block, riddle = parse_passport(passport_path.read_text(encoding="utf-8"))
-    failures: list[str] = []
+    id_ok = _digest("id", passport_id) == EXPECTED_ID_HASH
+    seal_ok = _digest("seal", seal_block) == EXPECTED_SEAL_HASH
+    riddle_ok = _digest("riddle", riddle) == EXPECTED_RIDDLE_HASH
+    checks = {"id": id_ok, "seal": seal_ok, "riddle": riddle_ok}
 
-    if _digest("id", passport_id) != EXPECTED_ID_HASH:
+    failures: list[str] = []
+    if not id_ok:
         failures.append("Part 1 FAILED: Invalid Alien Passport ID or checksum.")
-    if _digest("seal", seal_block) != EXPECTED_SEAL_HASH:
+    if not seal_ok:
         failures.append("Part 2 FAILED: Unknown or malformed ASCII Seal.")
-    if _digest("riddle", riddle) != EXPECTED_RIDDLE_HASH:
+    if not riddle_ok:
         failures.append("Part 3 FAILED: Wrong Base-MadFox riddle token.")
 
     if failures:
+        write_status(
+            here,
+            "alarm",
+            f"INTRUDER ALERT! EARTHLING DETECTED! ({len(failures)}/3 locks failed)",
+            checks,
+        )
         alarm(failures)
         return 1
 
-    trophy_path = here / "vault_unlocked.html"
-    trophy_path.write_text(TROPHY_HTML, encoding="utf-8")
-
+    write_status(
+        here,
+        "unlocked",
+        "All 3 Zorgon-7 locks verified! Welcome, Certified Alien Diplomat!",
+        checks,
+    )
     print("=" * 56)
     print("  * * *  ALIEN VAULT UNLOCKED! WELCOME, DIPLOMAT!  * * *")
     print("=" * 56)
@@ -226,7 +128,7 @@ def main() -> int:
     print("  [OK] Part 2: Zorgon-7 ASCII Seal verified!")
     print("  [OK] Part 3: Base-MadFox riddle token verified!")
     print("-" * 56)
-    print(f"  Prize ready! Open: {trophy_path.name}")
+    print("  Watch vault.html in your browser for the confetti prize!")
     print("=" * 56)
     return 0
 

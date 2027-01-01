@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zorgon-7 Alien Vault</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #1f2a48, #0b1020);
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      overflow-x: hidden;
+      transition: background 0.35s ease;
+    }
+    body.alarm {
+      background: radial-gradient(circle at top, #6b151e, #1a0609);
+    }
+    body.unlocked {
+      background: radial-gradient(circle at top, #164e3f, #071915);
+    }
+    canvas#confetti {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .shell {
+      position: relative;
+      z-index: 2;
+      max-width: 660px;
+      width: 100%;
+      background: rgba(15, 23, 42, 0.9);
+      border: 3px solid #38bdf8;
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      text-align: center;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+    body.alarm .shell {
+      border-color: #ef4444;
+      box-shadow: 0 0 40px rgba(239, 68, 68, 0.55);
+      animation: alarmPulse 0.9s ease-in-out infinite;
+    }
+    @keyframes alarmPulse {
+      0%, 100% { box-shadow: 0 0 24px rgba(239, 68, 68, 0.35); }
+      50% { box-shadow: 0 0 56px rgba(239, 68, 68, 0.9); }
+    }
+    body.unlocked .shell {
+      border-color: #4ade80;
+      box-shadow: 0 0 45px rgba(74, 222, 128, 0.45);
+    }
+    .shell.shake,
+    body.alarm .shell.shake {
+      animation: shake 0.5s ease, alarmPulse 0.9s ease-in-out infinite;
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-10px); }
+      40% { transform: translateX(10px); }
+      60% { transform: translateX(-8px); }
+      80% { transform: translateX(8px); }
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: #94a3b8;
+      margin-bottom: 10px;
+    }
+    .pill {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      background: #1e293b;
+      color: #7dd3fc;
+    }
+    body.alarm .pill { background: #7f1d1d; color: #fecaca; }
+    body.unlocked .pill { background: #14532d; color: #bbf7d0; }
+
+    h1 { margin: 4px 0 6px; font-size: 28px; }
+    body.alarm h1 { color: #f87171; }
+    body.unlocked h1 { color: #4ade80; }
+    .msg { margin: 0 0 18px; color: #cbd5e1; font-size: 15px; min-height: 22px; }
+
+    /* Animated Vault Door */
+    .vault-frame {
+      position: relative;
+      height: 250px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 4px solid #334155;
+      background: #090f1d;
+      margin-bottom: 18px;
+    }
+    .door {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(145deg, #273449, #182235);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 3;
+    }
+    body.unlocked .door {
+      transform: translateY(-102%);
+    }
+    body.alarm .door {
+      background: linear-gradient(145deg, #4b1820, #230a0e);
+    }
+    .wheel {
+      width: 112px;
+      height: 112px;
+      border-radius: 999px;
+      border: 10px solid #64748b;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 46px;
+      background: #0f172a;
+      box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.6);
+      transition: border-color 0.25s ease, transform 0.6s ease;
+    }
+    body.alarm .wheel { border-color: #ef4444; }
+    body.unlocked .wheel { border-color: #4ade80; transform: rotate(180deg); }
+    .door-label {
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 1.5px;
+      color: #94a3b8;
+    }
+    body.alarm .door-label { color: #fca5a5; }
+
+    /* Prize Behind Door */
+    .prize {
+      position: absolute;
+      inset: 0;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      z-index: 2;
+    }
+    .prize-title { font-size: 18px; font-weight: 800; color: #fbbf24; }
+    #arena {
+      position: relative;
+      width: 100%;
+      flex: 1;
+      border-radius: 10px;
+      background: #0f172a;
+      border: 2px dashed #4ade80;
+      overflow: hidden;
+    }
+    #star {
+      position: absolute;
+      font-size: 30px;
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 0;
+      transition: transform 0.1s ease;
+    }
+    #star:hover { transform: scale(1.25); }
+
+    /* 3 Lock Badges */
+    .locks {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .lock {
+      padding: 12px 10px;
+      border-radius: 12px;
+      background: #1e293b;
+      border: 2px solid #334155;
+      font-size: 13px;
+    }
+    .lock .icon { font-size: 24px; display: block; margin-bottom: 4px; }
+    .lock .name { font-weight: 700; display: block; }
+    .lock .st { font-size: 11px; color: #94a3b8; margin-top: 2px; display: block; }
+    .lock.fail { border-color: #ef4444; background: rgba(127, 29, 29, 0.45); }
+    .lock.fail .st { color: #fca5a5; }
+    .lock.pass { border-color: #4ade80; background: rgba(20, 83, 45, 0.45); }
+    .lock.pass .st { color: #86efac; }
+
+    .foot {
+      margin-top: 14px;
+      font-size: 12.5px;
+      color: #94a3b8;
+    }
+    .foot code {
+      background: #1e293b;
+      padding: 2px 6px;
+      border-radius: 6px;
+      color: #e2e8f0;
+    }
+    @media (max-width: 560px) {
+      .locks { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="confetti"></canvas>
+  <div id="shell" class="shell">
+    <div class="topbar">
+      <span id="statePill" class="pill">LOCKED</span>
+      <span>Attempts: <strong id="attempts">0</strong></span>
+    </div>
+
+    <h1 id="headline">Zorgon-7 Alien Vault</h1>
+    <p id="message" class="msg">Waiting for an Alien Passport from Planet Zorgon-7...</p>
+
+    <div class="vault-frame">
+      <div class="door">
+        <div id="wheel" class="wheel">&#x1F512;</div>
+        <div id="doorLabel" class="door-label">SEALED &bull; DIPLOMAT ACCESS ONLY</div>
+      </div>
+
+      <div class="prize">
+        <div class="prize-title">&#x1F3C6; Catch the Alien Star! Score: <span id="score">0</span></div>
+        <div id="arena">
+          <button id="star" type="button" aria-label="Catch star">&#x2B50;</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="locks">
+      <div id="lock-id" class="lock">
+        <span class="icon">&#x1FAAA;</span>
+        <span class="name">1. Passport ID</span>
+        <span class="st">Waiting</span>
+      </div>
+      <div id="lock-seal" class="lock">
+        <span class="icon">&#x1F43E;</span>
+        <span class="name">2. ASCII Seal</span>
+        <span class="st">Waiting</span>
+      </div>
+      <div id="lock-riddle" class="lock">
+        <span class="icon">&#x1F9E9;</span>
+        <span class="name">3. Base-MadFox</span>
+        <span class="st">Waiting</span>
+      </div>
+    </div>
+
+    <p class="foot">
+      Keep this tab open! When your AI runs <code>vault.py</code>, this screen updates live.
+    </p>
+  </div>
+
+  <script>
+    const body = document.body;
+    const shell = document.getElementById("shell");
+    const pill = document.getElementById("statePill");
+    const headline = document.getElementById("headline");
+    const msg = document.getElementById("message");
+    const attemptsEl = document.getElementById("attempts");
+    const wheel = document.getElementById("wheel");
+    const doorLabel = document.getElementById("doorLabel");
+
+    const confettiCanvas = document.getElementById("confetti");
+    const ctx = confettiCanvas.getContext("2d");
+    const colors = ["#ff7a2f", "#4ade80", "#38bdf8", "#facc15", "#f472b6"];
+    let confettiOn = false;
+    let pieces = [];
+
+    function resize() { confettiCanvas.width = innerWidth; confettiCanvas.height = innerHeight; }
+    addEventListener("resize", resize);
+    resize();
+
+    function startConfetti() {
+      if (confettiOn) return;
+      confettiOn = true;
+      pieces = Array.from({ length: 130 }, (_, i) => ({
+        x: Math.random() * confettiCanvas.width,
+        y: Math.random() * confettiCanvas.height - confettiCanvas.height,
+        w: 6 + Math.random() * 8,
+        h: 6 + Math.random() * 8,
+        vy: 1.8 + Math.random() * 3.2,
+        vx: (Math.random() - 0.5) * 2.2,
+        color: colors[i % colors.length],
+        rot: Math.random() * Math.PI * 2
+      }));
+      requestAnimationFrame(drawConfetti);
+    }
+
+    function drawConfetti() {
+      if (!confettiOn) {
+        ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+        return;
+      }
+      ctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      for (const p of pieces) {
+        p.x += p.vx; p.y += p.vy; p.rot += 0.05;
+        if (p.y > confettiCanvas.height + 20) { p.y = -20; p.x = Math.random() * confettiCanvas.width; }
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+      requestAnimationFrame(drawConfetti);
+    }
+
+    // Bonus mini-game behind the unlocked vault door
+    const arena = document.getElementById("arena");
+    const star = document.getElementById("star");
+    const scoreEl = document.getElementById("score");
+    let score = 0;
+    function moveStar() {
+      const maxX = Math.max(8, arena.clientWidth - 46);
+      const maxY = Math.max(8, arena.clientHeight - 46);
+      star.style.left = Math.floor(Math.random() * maxX) + "px";
+      star.style.top = Math.floor(Math.random() * maxY) + "px";
+    }
+    star.addEventListener("click", () => {
+      score += 1;
+      scoreEl.textContent = score;
+      moveStar();
+    });
+    moveStar();
+    setInterval(moveStar, 1400);
+
+    function setLock(id, val) {
+      const el = document.getElementById(`lock-${id}`);
+      const st = el.querySelector(".st");
+      el.classList.remove("pass", "fail");
+      if (val === true) {
+        el.classList.add("pass");
+        st.textContent = "VERIFIED";
+      } else if (val === false) {
+        el.classList.add("fail");
+        st.textContent = "DENIED";
+      } else {
+        st.textContent = "Waiting";
+      }
+    }
+
+    const ALARM_ACTIVE_VISIBLE_MS = 4000;
+    let alarmRemainingMs = 0;
+    let alarmTimer = null;
+    let lastTickMs = 0;
+    let pendingShake = false;
+
+    function stopAlarmTimer() {
+      if (alarmTimer) {
+        clearInterval(alarmTimer);
+        alarmTimer = null;
+      }
+      alarmRemainingMs = 0;
+    }
+
+    function maybeShake() {
+      if (!pendingShake) return;
+      if (document.visibilityState === "visible" && document.hasFocus()) {
+        pendingShake = false;
+        shell.classList.remove("shake");
+        void shell.offsetWidth;
+        shell.classList.add("shake");
+        setTimeout(() => shell.classList.remove("shake"), 550);
+      }
+    }
+    addEventListener("focus", maybeShake);
+    document.addEventListener("visibilitychange", maybeShake);
+
+    function setNormalLockedLook() {
+      body.classList.remove("alarm", "unlocked");
+      pill.textContent = "LOCKED";
+      headline.textContent = "Zorgon-7 Alien Vault";
+      wheel.textContent = "\u{1F512}";
+      doorLabel.textContent = "SEALED \u2022 DIPLOMAT ACCESS ONLY";
+      msg.textContent = "Waiting for an Alien Passport from Planet Zorgon-7...";
+      confettiOn = false;
+    }
+
+    function startAlarmCooldown() {
+      stopAlarmTimer();
+      alarmRemainingMs = ALARM_ACTIVE_VISIBLE_MS;
+      lastTickMs = Date.now();
+      alarmTimer = setInterval(() => {
+        const now = Date.now();
+        const delta = now - lastTickMs;
+        lastTickMs = now;
+        const isViewing = document.visibilityState === "visible" && document.hasFocus();
+        if (isViewing) {
+          alarmRemainingMs -= delta;
+          if (alarmRemainingMs <= 0) {
+            stopAlarmTimer();
+            setNormalLockedLook();
+          }
+        }
+      }, 100);
+    }
+
+    let lastKey = "";
+    function applyStatus(data) {
+      const key = `${data.state}:${data.attempts}:${data.timestamp}`;
+      if (key === lastKey) return;
+      lastKey = key;
+
+      attemptsEl.textContent = data.attempts ?? 0;
+      msg.textContent = data.message || "";
+      setLock("id", data.checks?.id ?? null);
+      setLock("seal", data.checks?.seal ?? null);
+      setLock("riddle", data.checks?.riddle ?? null);
+
+      body.classList.remove("alarm", "unlocked");
+      if (data.state === "alarm") {
+        body.classList.add("alarm");
+        pill.textContent = "ALARM";
+        headline.textContent = "INTRUDER ALERT!";
+        wheel.textContent = "\u{1F6A8}";
+        doorLabel.textContent = "EARTHLING DETECTED";
+        confettiOn = false;
+        pendingShake = true;
+        maybeShake();
+        startAlarmCooldown();
+      } else if (data.state === "unlocked") {
+        stopAlarmTimer();
+        pendingShake = false;
+        body.classList.add("unlocked");
+        pill.textContent = "UNLOCKED";
+        headline.textContent = "VAULT UNLOCKED!";
+        wheel.textContent = "\u{1F513}";
+        doorLabel.textContent = "WELCOME, DIPLOMAT!";
+        startConfetti();
+        moveStar();
+      } else {
+        stopAlarmTimer();
+        pendingShake = false;
+        setNormalLockedLook();
+      }
+    }
+
+    async function poll() {
+      try {
+        const res = await fetch(`./vault_status.json?t=${Date.now()}`, { cache: "no-store" });
+        if (res.ok) applyStatus(await res.json());
+      } catch {
+        // Ignore transient reload hiccups
+      }
+    }
+    poll();
+    setInterval(poll, 1000);
+  </script>
+</body>
+</html>
