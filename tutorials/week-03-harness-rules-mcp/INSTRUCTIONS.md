@@ -117,6 +117,7 @@ Whenever the student asks a specific asteroid question using the NASA MCP, **use
   "fact": "About 1 soccer field wide, passing safely 43 Moons away from Lisbon and Earth!"
 }
 ```
+*(Tip: `radar.html` plots highlighted asteroids to **true linear AU scale** and automatically flies the camera to focus on each newly added target! For distant outer objects like Ceres (`2.77 AU`) or FarFarOut (`131.5 AU`), include `"sun_distance_au"` or the real `"miss_distance_km"` so the camera zooms all the way out past Jupiter, Saturn, Uranus, Neptune, and Pluto!)*
 - **Closest to Lisbon / Closest to Earth today:** Use `nasa_neo` for today's feed, find the smallest miss distance, explain why Earth is tiny compared to space (so the closest asteroid to Earth right now IS the closest one to Lisbon!), and highlight it with `"tag": "CLOSEST TO LISBON"` (or `"CLOSEST TODAY"`), `"zone": "near"`.
 - **Biggest asteroid (today/this week OR whole Solar System):**
   - For biggest passing Earth today/this week: check `nasa_neo` (`start_date` to +6 days) and pick the largest diameter!
