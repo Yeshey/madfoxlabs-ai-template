@@ -101,23 +101,30 @@ Whenever the student asks you to install an MCP (such as the **NASA MCP** or the
      - Explain the big picture: humans have discovered about **1.4 million** asteroids in total (~**40,000** near-Earth, ~**2,500** potentially hazardous), plus **X** flying past Earth today (the small green dots!). *(Be honest that the NASA MCP queries individual objects/feeds while 1.4M is NASA's catalog total!)*
      - **Invite them to investigate:** *"Ask me about specific asteroids — like which one is **closest to Lisbon** right now, which one is the **biggest**, which one is **closest today**, or which **hazardous** asteroid is closest — and I'll lock on and **HIGHLIGHT** them on your radar!"*
 
-### Step 3 – Space Detective Hunts (Highlight Specific Asteroids on the Radar!)
-Whenever the student asks a specific asteroid question using the NASA MCP, **use the real NASA/JPL MCP tools** (`nasa_neo`, `jpl_cad`, `jpl_sbdb`, `jpl_sentry`), answer clearly in kid-friendly words, AND **APPEND** that asteroid to **`highlighted_asteroids`** in `tutorials/week-03-harness-rules-mcp/space_data.json` (keeping any previously highlighted asteroids so their radar builds up a cool target collection!):
+### Step 3 – Space Detective Hunts (Highlight Specific Asteroids & Real Elliptical Orbits!)
+Whenever the student asks a specific asteroid question using the NASA MCP, **use the real NASA/JPL MCP tools** (`nasa_neo`, `jpl_cad`, **`jpl_sbdb`**, `jpl_sentry`):
+1. Look up the asteroid's **real orbital elements** with **`jpl_sbdb`** (`sstr`: the asteroid's designation/name) so you get its exact **`q`** (perihelion AU), **`a`** (semi-major axis AU), **`e`** (eccentricity), **`ad` / `Q`** (aphelion AU = `a * (1 + e)`), and **`om` + `w`** (orbit orientation angle in degrees!).
+2. Answer clearly in kid-friendly words, AND **APPEND** that asteroid to **`highlighted_asteroids`** in `tutorials/week-03-harness-rules-mcp/space_data.json` (keeping any previously highlighted asteroids!) with ALL of its real orbital fields filled in:
 
 ```json
 {
-  "name": "(2008 BX2)",
-  "tag": "CLOSEST TO LISBON",
-  "diameter_m": 82,
-  "miss_distance_km": 16596667,
-  "lunar_distance": 43.16,
-  "speed_kps": 12.69,
+  "name": "394130 (2006 HY51)",
+  "tag": "CLOSEST TO SUN",
+  "diameter_m": 1218,
+  "miss_distance_km": 481696393,
+  "lunar_distance": 1253,
+  "speed_kps": 37.93,
   "hazardous": false,
-  "zone": "near",
-  "fact": "About 1 soccer field wide, passing safely 43 Moons away from Lisbon and Earth!"
+  "sun_distance_au": 3.22,
+  "perihelion_au": 0.082,
+  "aphelion_au": 5.10,
+  "semi_major_au": 2.59,
+  "eccentricity": 0.968,
+  "orbit_angle_deg": 22.6,
+  "fact": "Swings within 0.082 AU of the Sun (4x closer than Mercury!) before looping out to 5.1 AU near Jupiter!"
 }
 ```
-*(Tip: `radar.html` plots highlighted asteroids to **true linear AU scale** and automatically flies the camera to focus on each newly added target! For distant outer objects like Ceres (`2.77 AU`) or FarFarOut (`131.5 AU`), include `"sun_distance_au"` or the real `"miss_distance_km"` so the camera zooms all the way out past Jupiter, Saturn, Uranus, Neptune, and Pluto!)*
+*(Important: ALWAYS fill `perihelion_au`, `aphelion_au`, `semi_major_au`, `eccentricity`, `orbit_angle_deg` = `(om + w) % 360`, and `sun_distance_au` from `jpl_sbdb` / `jpl_horizons`! `radar.html` draws the **real stretched Keplerian ellipse** with the Sun at the true focus, marks its closest point to the Sun (`q`), places the asteroid at its real `sun_distance_au` today, and smoothly flies the camera to frame the whole trajectory! For today's Earth flybys, `sun_distance_au` is ~`1.0`.)*
 - **Closest to Lisbon / Closest to Earth today:** Use `nasa_neo` for today's feed, find the smallest miss distance, explain why Earth is tiny compared to space (so the closest asteroid to Earth right now IS the closest one to Lisbon!), and highlight it with `"tag": "CLOSEST TO LISBON"` (or `"CLOSEST TODAY"`), `"zone": "near"`.
 - **Biggest asteroid (today/this week OR whole Solar System):**
   - For biggest passing Earth today/this week: check `nasa_neo` (`start_date` to +6 days) and pick the largest diameter!

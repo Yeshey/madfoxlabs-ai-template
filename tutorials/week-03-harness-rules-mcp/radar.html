@@ -969,22 +969,71 @@
       return Boolean(v);
     }
 
-    // Compute TRUE heliocentric AU / Earth-relative AU from real NASA data!
-    function inferTrueOrbit(raw, name, tag, missKm, lunarDist) {
+    // Compute TRUE Keplerian elliptical OR circular heliocentric orbit from real NASA/JPL data!
+    function inferTrueOrbit(raw, name, tag, missKm, lunarDist, idx) {
+      const qIn = parseNum(raw.perihelion_au ?? raw.q);
+      const QIn = parseNum(raw.aphelion_au ?? raw.ad ?? raw.Q);
+      const aIn = parseNum(raw.semi_major_au ?? raw.a);
+      const eIn = parseNum(raw.eccentricity ?? raw.e);
       const sunAU = parseNum(raw.sun_distance_au ?? raw.heliocentric_au);
-      if (sunAU != null && sunAU >= 1.5) {
+      const genericAU = parseNum(raw.distance_au ?? raw.au);
+      const distAUFromKm = missKm != null ? (missKm / AU_KM) : (lunarDist != null ? (lunarDist * 384400 / AU_KM) : null);
+
+      let angleDeg = parseNum(raw.orbit_angle_deg ?? raw.perihelion_deg);
+      if (angleDeg == null) {
+        const om = parseNum(raw.om ?? raw.node_deg);
+        const w = parseNum(raw.w ?? raw.arg_perihelion_deg);
+        if (om != null && w != null) angleDeg = (om + w) % 360;
+      }
+
+      // 1. Check if real Keplerian elliptical elements are provided!
+      let a = null, e = null, q = null, Q = null;
+      if (aIn != null && aIn > 0 && eIn != null && eIn >= 0 && eIn < 0.995) {
+        a = aIn; e = eIn; q = a * (1 - e); Q = a * (1 + e);
+      } else if (qIn != null && qIn > 0 && QIn != null && QIn > qIn) {
+        q = qIn; Q = QIn; a = (q + Q) / 2; e = Math.min(0.994, (Q - q) / (Q + q));
+      } else if (aIn != null && aIn > 0 && qIn != null && qIn > 0 && qIn <= aIn) {
+        a = aIn; q = qIn; e = Math.min(0.994, 1 - q / a); Q = a * (1 + e);
+      } else if (aIn != null && aIn > 0 && QIn != null && QIn >= aIn) {
+        a = aIn; Q = QIn; e = Math.min(0.994, Q / a - 1); q = a * (1 - e);
+      }
+
+      if (a != null && e != null && q != null && Q != null) {
+        const b = a * Math.sqrt(Math.max(0.0001, 1 - e * e));
+        // Current distance from Sun (AU) to place the asteroid at its real point on the ellipse today
+        let rNow = sunAU != null && sunAU > 0
+          ? sunAU
+          : (distAUFromKm != null && distAUFromKm >= 1.5
+            ? distAUFromKm
+            : (q <= 1.1 && Q >= 0.9 ? 1.0 : a));
+        rNow = Math.max(q, Math.min(Q, rNow));
+        const pSemi = a * (1 - e * e);
+        const cosNu = e > 0.001 ? Math.max(-1, Math.min(1, (pSemi / rNow - 1) / e)) : 1;
+        const nu0 = Math.acos(cosNu) * (idx % 2 === 0 ? 1 : -1);
+        const E0 = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin(nu0 / 2), Math.sqrt(1 + e) * Math.cos(nu0 / 2));
+        const M0 = E0 - e * Math.sin(E0);
+        const phi = angleDeg != null ? (angleDeg * Math.PI) / 180 : (2.1 + idx * 1.05);
+        return {
+          kind: "ellipse",
+          a, b, e, q, Q, phi, M0,
+          au: rNow,
+          earthDistAU: distAUFromKm != null && distAUFromKm < 1.5 ? distAUFromKm : null
+        };
+      }
+
+      // 2. Explicit heliocentric distance from the Sun — supports ANY distance > 0 (even 0.08 AU inside Mercury!)
+      if (sunAU != null && sunAU > 0) {
         return { kind: "heliocentric", au: sunAU, earthDistAU: null };
       }
-      const genericAU = parseNum(raw.distance_au ?? raw.au);
       if (genericAU != null && genericAU >= 1.5) {
         return { kind: "heliocentric", au: genericAU, earthDistAU: null };
       }
-      // If miss_distance_km or lunar_distance is huge (> 1.85 AU = ~277M km), it's a distant Solar System body (e.g., FarFarOut = 131.5 AU!)
-      const distAUFromKm = missKm != null ? (missKm / AU_KM) : (lunarDist != null ? (lunarDist * 384400 / AU_KM) : null);
+      // Huge miss_distance_km (> 1.85 AU) -> distant Solar System body (e.g. FarFarOut 131.5 AU, 2006 HY51 at 3.22 AU)
       if (distAUFromKm != null && distAUFromKm >= 1.85) {
         return { kind: "heliocentric", au: distAUFromKm, earthDistAU: null };
       }
-      // Known famous distant / Main Belt objects when distance wasn't specified
+
+      // Known famous objects when orbital elements weren't passed
       const lower = (name + " " + tag).toLowerCase();
       if (lower.includes("2018 ag37") || lower.includes("farfarout")) return { kind: "heliocentric", au: 131.5, earthDistAU: null };
       if (lower.includes("2018 vg18") || lower.includes("farout")) return { kind: "heliocentric", au: 120.0, earthDistAU: null };
@@ -999,8 +1048,9 @@
       const rawZone = String(raw.zone || raw.orbit_zone || "").toLowerCase();
       if (rawZone === "outer" || rawZone === "kuiper") return { kind: "heliocentric", au: 42.0, earthDistAU: null };
       if (rawZone === "belt" && distAUFromKm == null) return { kind: "heliocentric", au: 2.75, earthDistAU: null };
+      if (rawZone === "sun" || rawZone === "inner") return { kind: "heliocentric", au: 0.35, earthDistAU: null };
 
-      // Near-Earth flyby: TRUE linear distance from Earth in AU! (e.g. 16.6M km = 0.111 AU, 68.2M km = 0.456 AU)
+      // 3. Near-Earth flyby fallback (when no ellipse elements provided): TRUE linear distance from Earth in AU
       const earthDistAU = distAUFromKm != null
         ? Math.max(0.025, distAUFromKm)
         : (genericAU != null && genericAU > 0 ? Math.max(0.025, genericAU) : 0.18);
@@ -1024,33 +1074,51 @@
       const speedKps = parseNum(raw.speed_kps ?? raw.velocity_kps ?? raw.speed_km_s ?? raw.velocity_km_s);
       const hazardous = parseBool(raw.hazardous ?? raw.is_hazardous ?? raw.potentially_hazardous ?? /hazard/i.test(tag));
       const fact = String(raw.fact || raw.note || raw.summary || raw.reason || "").trim();
-      const orbit = inferTrueOrbit(raw, name, tag, missKm, lunarDist);
+      const orbit = inferTrueOrbit(raw, name, tag, missKm, lunarDist, idx);
 
       return { name, tag, diameterM, missKm, lunarDist, speedKps, hazardous, fact, orbit };
     }
 
+    // Solve Kepler's equation M = E - e*sin(E) via Newton-Raphson (5 steps = machine precision!)
+    function solveKepler(M, e) {
+      let E = M;
+      for (let k = 0; k < 5; k++) {
+        E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+      }
+      return E;
+    }
+
     function getTargetWorldPos(a, idx, now, earth) {
+      if (a.orbit.kind === "ellipse") {
+        const o = a.orbit;
+        const M = o.M0 + now * keplerOmega(o.a);
+        const E = solveKepler(M, o.e);
+        const lx = o.a * (Math.cos(E) - o.e);
+        const ly = o.b * Math.sin(E);
+        const cosP = Math.cos(o.phi);
+        const sinP = Math.sin(o.phi);
+        const wx = (lx * cosP - ly * sinP) * PX_PER_AU;
+        const wy = (lx * sinP + ly * cosP) * PX_PER_AU;
+        return { x: wx, y: wy, sunDistAU: Math.hypot(lx, ly) };
+      }
       if (a.orbit.kind === "heliocentric") {
-        // Stable deterministic angle around the Sun, moving slowly at true Keplerian speed
         const seedAng = 2.45 + (idx * 1.17);
         const ang = seedAng + now * keplerOmega(a.orbit.au);
         const r = auToPx(a.orbit.au);
         return { x: Math.cos(ang) * r, y: Math.sin(ang) * r, sunDistAU: a.orbit.au };
-      } else {
-        // Near-Earth flyby at TRUE scaled distance (earthDistAU) from Earth!
-        // Spread bearing angle nicely around Earth so multiple flybys stay clearly separated
-        const bearings = [-1.05, 0.55, 2.25, -2.4, 1.35, -0.25];
-        const b = bearings[idx % bearings.length];
-        const r = auToPx(a.orbit.earthDistAU);
-        const speedRatio = a.speedKps != null ? (a.speedKps / 29.78) : 0.5;
-        const drift = Math.sin(now * EARTH_OMEGA * 0.5 * speedRatio + idx) * 0.04;
-        const wx = earth.x + Math.cos(b + drift) * r;
-        const wy = earth.y + Math.sin(b + drift) * r;
-        return { x: wx, y: wy, sunDistAU: Math.hypot(wx, wy) / PX_PER_AU };
       }
+      // Near-Earth flyby fallback at TRUE scaled distance from Earth
+      const bearings = [-1.05, 0.55, 2.25, -2.4, 1.35, -0.25];
+      const b = bearings[idx % bearings.length];
+      const r = auToPx(a.orbit.earthDistAU);
+      const speedRatio = a.speedKps != null ? (a.speedKps / 29.78) : 0.5;
+      const drift = Math.sin(now * EARTH_OMEGA * 0.5 * speedRatio + idx) * 0.04;
+      const wx = earth.x + Math.cos(b + drift) * r;
+      const wy = earth.y + Math.sin(b + drift) * r;
+      return { x: wx, y: wy, sunDistAU: Math.hypot(wx, wy) / PX_PER_AU };
     }
 
-    // Smoothly fly camera to frame ANY highlighted asteroid at its true scale!
+    // Smoothly fly camera to frame ANY highlighted asteroid (and its full elliptical orbit!) at true scale
     function focusOnTarget(idx) {
       const a = state.highlighted[idx];
       if (!a) return;
@@ -1058,18 +1126,26 @@
       const earth = getEarthWorldPos(now);
       const pos = getTargetWorldPos(a, idx, now, earth);
 
-      if (a.orbit.kind === "heliocentric") {
-        // Frame BOTH the Sun AND the distant target so its true AU scale is immediately obvious!
-        const distPx = Math.hypot(pos.x, pos.y);
-        const halfFit = Math.min(canvas.width, canvas.height) * 0.41;
-        const neededZoom = Math.max(MIN_ZOOM, Math.min(1.4, halfFit / Math.max(120, distPx * 0.62)));
+      if (a.orbit.kind === "ellipse") {
+        const o = a.orbit;
+        // Center on the ellipse center so the entire real oval (perihelion -> aphelion + Sun!) fits in frame!
+        const cx = -o.a * o.e * Math.cos(o.phi) * PX_PER_AU;
+        const cy = -o.a * o.e * Math.sin(o.phi) * PX_PER_AU;
+        const halfFit = Math.min(canvas.width, canvas.height) * 0.42;
+        const neededZoom = Math.max(MIN_ZOOM, Math.min(4.0, halfFit / Math.max(40, o.a * PX_PER_AU * 1.12)));
         cam.mode = "target";
         cam.targetZoom = neededZoom;
-        // Center midway between Sun and Target (biased slightly toward Target) so both Sun & Target sit in frame!
-        cam.targetX = pos.x * 0.52;
-        cam.targetY = pos.y * 0.52;
+        cam.targetX = cx;
+        cam.targetY = cy;
+      } else if (a.orbit.kind === "heliocentric") {
+        const distPx = Math.hypot(pos.x, pos.y);
+        const halfFit = Math.min(canvas.width, canvas.height) * 0.41;
+        const neededZoom = Math.max(MIN_ZOOM, Math.min(4.0, halfFit / Math.max(45, distPx * 0.68)));
+        cam.mode = "target";
+        cam.targetZoom = neededZoom;
+        cam.targetX = pos.x * 0.5;
+        cam.targetY = pos.y * 0.5;
       } else {
-        // Near-Earth flyby: zoom smoothly so Earth AND the target are clearly framed together!
         const distPx = auToPx(a.orbit.earthDistAU);
         const halfFit = Math.min(canvas.width, canvas.height) * 0.34;
         const neededZoom = Math.max(1.35, Math.min(5.5, halfFit / Math.max(16, distPx * 1.15)));
@@ -1095,6 +1171,11 @@
     }
 
     function formatDist(a) {
+      if (a.orbit.kind === "ellipse") {
+        const qStr = a.orbit.q < 1 ? a.orbit.q.toFixed(2) : a.orbit.q.toFixed(1);
+        const QStr = a.orbit.Q >= 10 ? a.orbit.Q.toFixed(1) : a.orbit.Q.toFixed(2);
+        return `Orbit ${qStr}–${QStr} AU (e=${a.orbit.e.toFixed(2)})`;
+      }
       if (a.orbit.kind === "heliocentric") {
         const auStr = a.orbit.au >= 10 ? `${a.orbit.au.toFixed(1)} AU` : `${a.orbit.au.toFixed(2)} AU`;
         if (a.missKm != null && a.missKm >= 1_000_000_000) {
@@ -1111,7 +1192,7 @@
 
     function tagTheme(item) {
       if (item.hazardous) return "danger";
-      if (/big|large|giant|belt|ceres|vesta|far|furthest|outer|pluto/i.test(item.tag + " " + item.name) || item.orbit.kind === "heliocentric") return "gold";
+      if (/big|large|giant|belt|ceres|vesta|far|furthest|outer|pluto|sun/i.test(item.tag + " " + item.name) || item.orbit.kind === "heliocentric") return "gold";
       return "cyan";
     }
 
@@ -1587,28 +1668,77 @@
         });
       }
 
-      // HIGHLIGHTED ASTEROIDS — plotted at TRUE SCALE AU!
+      // HIGHLIGHTED ASTEROIDS — true Keplerian ellipses + smart non-overlapping labels!
       blips = [];
       if (state.live && state.highlighted.length) {
         const earthScreen = worldToScreen(earth.x, earth.y, w, h);
 
-        state.highlighted.forEach((a, i) => {
+        // Precompute screen positions & themes so we can draw ellipses, reticles, and collision-free labels cleanly
+        const items = state.highlighted.map((a, i) => {
           const wPos = getTargetWorldPos(a, i, now, earth);
           const p = worldToScreen(wPos.x, wPos.y, w, h);
           const theme = tagTheme(a);
           const color = theme === "danger" ? "#ef4444" : (theme === "gold" ? "#fbbf24" : "#38bdf8");
-          const isSelected = i === selectedIdx;
-          const pulse = 0.5 + 0.5 * Math.sin(now * 0.005 + i);
-          const dotR = isSelected ? 7.5 : 6.2;
+          return { a, i, wPos, p, color, isSelected: i === selectedIdx };
+        });
 
-          // Draw subtle heliocentric orbit circle for the selected asteroid (always true AU!)
-          if (isSelected) {
+        // Draw unselected items first, selected item LAST so it's always crisp on top!
+        const drawOrder = [
+          ...items.filter(it => !it.isSelected),
+          ...items.filter(it => it.isSelected)
+        ];
+
+        // 1. Draw real Keplerian elliptical trajectories (or circular orbits for selected fallback targets)
+        drawOrder.forEach(({ a, wPos, p, color, isSelected }) => {
+          if (a.orbit.kind === "ellipse") {
+            const o = a.orbit;
+            const cxW = -o.a * o.e * Math.cos(o.phi) * PX_PER_AU;
+            const cyW = -o.a * o.e * Math.sin(o.phi) * PX_PER_AU;
+            const cScr = worldToScreen(cxW, cyW, w, h);
+            const rxPx = o.a * PX_PER_AU * cam.zoom;
+            const ryPx = o.b * PX_PER_AU * cam.zoom;
+            if (rxPx > 6 && rxPx < 8000) {
+              ctx.save();
+              ctx.translate(cScr.x, cScr.y);
+              ctx.rotate(o.phi);
+              ctx.beginPath();
+              ctx.ellipse(0, 0, rxPx, ryPx, 0, 0, Math.PI * 2);
+              ctx.strokeStyle = color;
+              ctx.globalAlpha = isSelected ? 0.82 : 0.22;
+              ctx.setLineDash(isSelected ? [6, 5] : [3, 6]);
+              ctx.lineWidth = isSelected ? 1.8 : 1.0;
+              ctx.stroke();
+              ctx.restore();
+              ctx.setLineDash([]);
+              ctx.globalAlpha = 1;
+            }
+
+            // When selected, mark perihelion (closest point to Sun, `q`) with a tiny diamond!
+            if (isSelected) {
+              const qxW = o.q * Math.cos(o.phi) * PX_PER_AU;
+              const qyW = o.q * Math.sin(o.phi) * PX_PER_AU;
+              const qScr = worldToScreen(qxW, qyW, w, h);
+              if (qScr.x > 10 && qScr.x < w - 10 && qScr.y > 10 && qScr.y < h - 10) {
+                ctx.save();
+                ctx.translate(qScr.x, qScr.y);
+                ctx.rotate(Math.PI / 4);
+                ctx.fillStyle = "#fde047";
+                ctx.fillRect(-3.5, -3.5, 7, 7);
+                ctx.restore();
+                const qLbl = `q: ${o.q < 1 ? o.q.toFixed(2) : o.q.toFixed(1)} AU`;
+                ctx.font = "bold 8.8px ui-monospace, monospace";
+                ctx.fillStyle = "#fde68a";
+                ctx.textAlign = "left";
+                ctx.fillText(qLbl, qScr.x + 7, qScr.y + 3);
+              }
+            }
+          } else if (isSelected) {
             const orbitPx = auToPx(wPos.sunDistAU) * cam.zoom;
             if (orbitPx > 8 && orbitPx < 4000) {
               ctx.beginPath();
               ctx.arc(sunPos.x, sunPos.y, orbitPx, 0, Math.PI * 2);
               ctx.strokeStyle = color;
-              ctx.globalAlpha = 0.34;
+              ctx.globalAlpha = 0.36;
               ctx.setLineDash([4, 6]);
               ctx.lineWidth = 1.25;
               ctx.stroke();
@@ -1617,97 +1747,130 @@
             }
           }
 
-          // Dashed measurement ray to Earth (for Near-Earth) OR to Sun (for distant outer/belt bodies!)
-          const anchor = a.orbit.kind === "heliocentric" ? sunPos : earthScreen;
-          ctx.beginPath();
-          ctx.moveTo(anchor.x, anchor.y);
-          ctx.lineTo(p.x, p.y);
-          ctx.strokeStyle = isSelected ? color : "rgba(125, 211, 252, 0.25)";
-          ctx.setLineDash([3, 5]);
-          ctx.lineWidth = isSelected ? 1.35 : 0.85;
-          ctx.stroke();
-          ctx.setLineDash([]);
-
-          // Distance midpoint label for selected heliocentric distant targets (e.g. "131.5 AU")
-          if (isSelected && a.orbit.kind === "heliocentric") {
-            const mx = (anchor.x + p.x) * 0.5;
-            const my = (anchor.y + p.y) * 0.5;
-            const dText = a.orbit.au >= 10 ? `${a.orbit.au.toFixed(1)} AU` : `${a.orbit.au.toFixed(2)} AU`;
-            ctx.font = "bold 9.5px ui-monospace, monospace";
-            const dtw = ctx.measureText(dText).width + 10;
-            ctx.fillStyle = "rgba(5, 10, 24, 0.86)";
+          // Dashed measurement ray to Sun (for heliocentric/ellipse) or Earth (for near-Earth fallback)
+          const anchor = (a.orbit.kind === "heliocentric" || a.orbit.kind === "ellipse") ? sunPos : earthScreen;
+          if (isSelected) {
             ctx.beginPath();
-            ctx.roundRect(mx - dtw / 2, my - 8, dtw, 15, 7);
-            ctx.fill();
-            ctx.fillStyle = color;
-            ctx.textAlign = "center";
-            ctx.fillText(dText, mx, my + 3);
+            ctx.moveTo(anchor.x, anchor.y);
+            ctx.lineTo(p.x, p.y);
+            ctx.strokeStyle = color;
+            ctx.globalAlpha = 0.55;
+            ctx.setLineDash([3, 5]);
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+
+            if (a.orbit.kind === "heliocentric" || a.orbit.kind === "ellipse") {
+              const mx = (anchor.x + p.x) * 0.5;
+              const my = (anchor.y + p.y) * 0.5;
+              const curAU = wPos.sunDistAU;
+              const dText = curAU >= 10 ? `${curAU.toFixed(1)} AU` : `${curAU.toFixed(2)} AU`;
+              ctx.font = "bold 9.5px ui-monospace, monospace";
+              const dtw = ctx.measureText(dText).width + 10;
+              ctx.fillStyle = "rgba(5, 10, 24, 0.86)";
+              ctx.beginPath();
+              ctx.roundRect(mx - dtw / 2, my - 8, dtw, 15, 7);
+              ctx.fill();
+              ctx.fillStyle = color;
+              ctx.textAlign = "center";
+              ctx.fillText(dText, mx, my + 3);
+            }
           }
+        });
 
-          // Skip drawing off-screen blips cleanly
+        // 2. Draw asteroid beacons & clickable reticles
+        drawOrder.forEach(({ i, p, color, isSelected }) => {
           if (p.x < -40 || p.x > w + 40 || p.y < -40 || p.y > h + 40) return;
-
+          const pulse = 0.5 + 0.5 * Math.sin(now * 0.005 + i);
+          const dotR = isSelected ? 7.5 : 5.8;
           blips.push({ idx: i, x: p.x, y: p.y, r: dotR + 12 });
 
-          // Beacon glow
-          const glow = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, dotR + 16);
+          const glow = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, dotR + 15);
           glow.addColorStop(0, color);
           glow.addColorStop(1, "rgba(0,0,0,0)");
-          ctx.globalAlpha = 0.38;
+          ctx.globalAlpha = isSelected ? 0.42 : 0.28;
           ctx.fillStyle = glow;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, dotR + 16, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, dotR + 15, 0, Math.PI * 2);
           ctx.fill();
           ctx.globalAlpha = 1;
 
-          // Pulsing target ring
           ctx.beginPath();
-          ctx.arc(p.x, p.y, dotR + 5 + pulse * 5, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, dotR + 4.5 + pulse * 4.5, 0, Math.PI * 2);
           ctx.strokeStyle = color;
-          ctx.globalAlpha = isSelected ? 0.95 : (0.45 + pulse * 0.4);
-          ctx.lineWidth = isSelected ? 2.2 : 1.5;
+          ctx.globalAlpha = isSelected ? 0.95 : (0.38 + pulse * 0.35);
+          ctx.lineWidth = isSelected ? 2.2 : 1.35;
           ctx.stroke();
           ctx.globalAlpha = 1;
 
-          // Target reticle ticks
-          const tick = dotR + 10;
+          const tick = dotR + 9.5;
           ctx.beginPath();
           ctx.moveTo(p.x - tick, p.y); ctx.lineTo(p.x - dotR - 3, p.y);
           ctx.moveTo(p.x + dotR + 3, p.y); ctx.lineTo(p.x + tick, p.y);
           ctx.moveTo(p.x, p.y - tick); ctx.lineTo(p.x, p.y - dotR - 3);
           ctx.moveTo(p.x, p.y + dotR + 3); ctx.lineTo(p.x, p.y + tick);
           ctx.strokeStyle = color;
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = isSelected ? 1.6 : 1.2;
           ctx.stroke();
 
-          // Core
           ctx.beginPath();
           ctx.arc(p.x, p.y, dotR, 0, Math.PI * 2);
           ctx.fillStyle = color;
           ctx.fill();
           ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = 1.8;
+          ctx.lineWidth = isSelected ? 1.9 : 1.4;
           ctx.stroke();
+        });
 
-          // Floating pill callout
-          const label = `${a.tag}: ${a.name}`.slice(0, 32);
-          ctx.font = "bold 9.8px ui-monospace, monospace";
+        // 3. Smart collision-free floating pill labels (selected target gets priority!)
+        const placedBoxes = [];
+        function boxesOverlap(a, b) {
+          return !(a.x2 < b.x1 - 4 || a.x1 > b.x2 + 4 || a.y2 < b.y1 - 3 || a.y1 > b.y2 + 3);
+        }
+        const labelPriority = [
+          ...items.filter(it => it.isSelected),
+          ...items.filter(it => !it.isSelected)
+        ];
+        labelPriority.forEach(({ a, p, color, isSelected }) => {
+          if (p.x < 10 || p.x > w - 10 || p.y < 10 || p.y > h - 10) return;
+          const label = isSelected
+            ? `${a.tag}: ${a.name}`.slice(0, 34)
+            : a.name.slice(0, 22);
+          ctx.font = `${isSelected ? "bold " : "600 "}9.6px ui-monospace, monospace`;
           const tw = ctx.measureText(label).width + 13;
-          const placeBelow = (p.y > h * 0.62) || (i % 2 === 1 && p.y < h - 55);
-          const lx = Math.max(tw / 2 + 8, Math.min(w - tw / 2 - 8, p.x));
-          const ly = placeBelow
-            ? Math.min(h - 24, p.y + dotR + 24)
-            : Math.max(46, p.y - dotR - 14);
-          ctx.fillStyle = "rgba(5, 10, 24, 0.92)";
+          const th = 17;
+          const dotR = isSelected ? 7.5 : 5.8;
+
+          const candidates = [
+            { cx: p.x, cy: p.y - dotR - 18 },
+            { cx: p.x, cy: p.y + dotR + 18 },
+            { cx: p.x + dotR + 12 + tw / 2, cy: p.y },
+            { cx: p.x - dotR - 12 - tw / 2, cy: p.y }
+          ];
+          let chosen = null;
+          for (const c of candidates) {
+            const lx = Math.max(tw / 2 + 8, Math.min(w - tw / 2 - 8, c.cx));
+            const ly = Math.max(46, Math.min(h - 28, c.cy));
+            const box = { x1: lx - tw / 2, y1: ly - th / 2, x2: lx + tw / 2, y2: ly + th / 2, lx, ly };
+            if (isSelected || !placedBoxes.some(b => boxesOverlap(box, b))) {
+              chosen = box;
+              break;
+            }
+          }
+          if (!chosen) return; // Skip crowded unselected pill until zoomed in or clicked!
+          placedBoxes.push(chosen);
+
+          ctx.fillStyle = isSelected ? "rgba(5, 10, 24, 0.95)" : "rgba(5, 10, 24, 0.82)";
           ctx.strokeStyle = color;
-          ctx.lineWidth = 1.25;
+          ctx.lineWidth = isSelected ? 1.5 : 1.0;
           ctx.beginPath();
-          ctx.roundRect(lx - tw / 2, ly - 12, tw, 17, 8.5);
+          ctx.roundRect(chosen.x1, chosen.y1, tw, th, 8.5);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = "#ffffff";
+          ctx.fillStyle = isSelected ? "#ffffff" : "#e2e8f0";
           ctx.textAlign = "center";
-          ctx.fillText(label, lx, ly - 0.5);
+          ctx.fillText(label, chosen.lx, chosen.ly + 3.2);
         });
       }
 
