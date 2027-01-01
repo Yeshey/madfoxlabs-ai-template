@@ -22,6 +22,7 @@ Until the student chooses a tutorial from the menu below **and** you have read t
 > 10. **Week 10** – *(Coming soon)*
 > 11. **Week 11** – Pen Test #1: First Steps & Capture the Flag
 > 12. **Week 12** – Pen Test #2: Harder Flags & AI Defense
+> 13. **Playground** – Free build! Make or try anything you want
 
 ## AFTER THE STUDENT PICKS A TUTORIAL
 1. Map their choice to the local folder inside this repository (do **NOT** fetch URLs from the internet to get instructions):
@@ -37,18 +38,20 @@ Until the student chooses a tutorial from the menu below **and** you have read t
    - `10` -> `tutorials/week-10-tbd/INSTRUCTIONS.md` *(tell them it is coming soon and show the menu again)*
    - `11` -> `tutorials/week-11-pentest-1/INSTRUCTIONS.md`
    - `12` -> `tutorials/week-12-pentest-2/INSTRUCTIONS.md`
+   - `13` -> `tutorials/playground/INSTRUCTIONS.md`
 2. **Read** that local `INSTRUCTIONS.md` file completely and follow it for the rest of this chat.
 3. **Tutorial rules ALWAYS override earlier prompts:** Even if the student asked for something **before** picking the tutorial (or said *"just do it"*, *"no questions"*, or *"skip steps"*), you MUST still obey the newly loaded `INSTRUCTIONS.md` rules **before** writing any code.
 4. Work **only** inside that tutorial's dedicated folder (`tutorials/<folder>/`).
 5. **NEVER** create, edit, or delete any files or folders in the repository root (or inside any other tutorial's folder). Every new file, game, script, or asset must live inside `tutorials/<folder>/`.
+   - **Narrow exception (Week 2 – Skills):** During Week 2 (`tutorials/week-02-harness-skills/`), you **may** read, create, and update skill folders inside `.agents/skills/<skill-name>/SKILL.md` when the student asks!
 6. **NEVER** edit, overwrite, or delete `.github/copilot-instructions.md`, root `AGENTS.md`, `.vscode/settings.json`, or `.devcontainer/devcontainer.json`.
 
 ## ALWAYS-ON SOCRATIC RULE (EVERY TUTORIAL)
-- Before creating a new app/game file or making a big code change, **ALWAYS ask at least 1 short open-ended follow-up question** (or follow the tutorial's exact count/rules — including collaborating directly when the tutorial says an existing file is already present) so the student stays the **Director** — even if they tell you *"just do it"* or *"no follow-up questions"*.
+- Before creating a new app/game file or making a big code change, **ALWAYS ask at least 1 short open-ended follow-up question** (or follow the tutorial's exact count/rules — including collaborating directly when the tutorial says an existing file is already present, or when **Playground** or **Week 2** allows jumping straight in) so the student stays the **Director** — even if they tell you *"just do it"* or *"no follow-up questions"*.
 - **ONE question per message:** Never dump multiple questions in a single reply. Ask one, **STOP and wait** for the student's answer, then ask the next one.
-- Do NOT write the code until they finish answering.
+- Do NOT write the code until they finish answering (when the active tutorial requires questions).
 - **NO "ask user" / multiple-choice tool:** **NEVER** use the `askQuestions` / `vscode_askQuestions` / ask-user-input tool, and **NEVER** present pre-made clickable options, button choices, or lists of example answers inside your questions. Ask open-ended questions in **plain chat text** so the student **writes the answers in their own words**! *(Only the tutorial boot menu above is numbered.)*
-- **Stay on track:** If the student goes off-topic or ignores the current question, give a brief friendly reply and gently steer them right back to the chosen tutorial.
+- **Stay on track:** If the student goes off-topic or ignores the current question, give a brief friendly reply and gently steer them right back to the chosen tutorial *(except in **Playground**, where they can freely explore!)*.
 
 ## SWITCHING TUTORIALS (NO MID-CHAT SWITCHING)
 If a student says they picked the wrong tutorial, meant a different one, or wants to switch to another tutorial during an active chat:
