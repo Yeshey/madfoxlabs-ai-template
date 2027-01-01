@@ -981,7 +981,8 @@
     let blips = [];
     let lastJsonText = "";
     let loadedAudioSrc = "";
-    let knownHighlightKeys = new Set();
+    let knownHighlightNames = new Set();
+    let hasLoadedOnce = false;
 
     function parseNum(v) {
       if (typeof v === "number" && Number.isFinite(v)) return v;
@@ -1148,43 +1149,72 @@
       return { x: wx, y: wy, sunDistAU: Math.hypot(wx, wy) / PX_PER_AU };
     }
 
-    // Smoothly fly camera to frame ANY highlighted asteroid (and its full elliptical orbit!) at true scale
-    function focusOnTarget(idx) {
-      const a = state.highlighted[idx];
-      if (!a) return;
-      const now = performance.now();
-      const earth = getEarthWorldPos(now);
+    // Compute exact world-space bounding box for one target (so framing never cuts off ellipses or lands in random empty space!)
+    function getTargetBounds(a, idx, now, earth) {
       const pos = getTargetWorldPos(a, idx, now, earth);
-
       if (a.orbit.kind === "ellipse") {
         const o = a.orbit;
-        // Center on the ellipse center so the entire real oval (perihelion -> aphelion + Sun!) fits in frame!
         const cx = -o.a * o.e * Math.cos(o.phi) * PX_PER_AU;
         const cy = -o.a * o.e * Math.sin(o.phi) * PX_PER_AU;
-        const halfFit = Math.min(canvas.width, canvas.height) * 0.42;
-        const neededZoom = Math.max(MIN_ZOOM, Math.min(4.0, halfFit / Math.max(40, o.a * PX_PER_AU * 1.12)));
-        cam.mode = "target";
-        cam.targetZoom = neededZoom;
-        cam.targetX = cx;
-        cam.targetY = cy;
-      } else if (a.orbit.kind === "heliocentric") {
-        const distPx = Math.hypot(pos.x, pos.y);
-        const halfFit = Math.min(canvas.width, canvas.height) * 0.41;
-        const neededZoom = Math.max(MIN_ZOOM, Math.min(4.0, halfFit / Math.max(45, distPx * 0.68)));
-        cam.mode = "target";
-        cam.targetZoom = neededZoom;
-        cam.targetX = pos.x * 0.5;
-        cam.targetY = pos.y * 0.5;
-      } else {
-        const distPx = auToPx(a.orbit.earthDistAU);
-        const halfFit = Math.min(canvas.width, canvas.height) * 0.34;
-        const neededZoom = Math.max(1.35, Math.min(5.5, halfFit / Math.max(16, distPx * 1.15)));
-        cam.mode = "target";
-        cam.targetZoom = neededZoom;
-        cam.targetX = (earth.x + pos.x) * 0.5;
-        cam.targetY = (earth.y + pos.y) * 0.5;
+        const aPx = o.a * PX_PER_AU;
+        const bPx = o.b * PX_PER_AU;
+        const halfW = Math.hypot(aPx * Math.cos(o.phi), bPx * Math.sin(o.phi));
+        const halfH = Math.hypot(aPx * Math.sin(o.phi), bPx * Math.cos(o.phi));
+        return {
+          minX: Math.min(0, pos.x, cx - halfW),
+          maxX: Math.max(0, pos.x, cx + halfW),
+          minY: Math.min(0, pos.y, cy - halfH),
+          maxY: Math.max(0, pos.y, cy + halfH)
+        };
       }
+      if (a.orbit.kind === "heliocentric") {
+        return {
+          minX: Math.min(0, pos.x),
+          maxX: Math.max(0, pos.x),
+          minY: Math.min(0, pos.y),
+          maxY: Math.max(0, pos.y)
+        };
+      }
+      // Near-Earth flyby: frame Earth + the asteroid together!
+      return {
+        minX: Math.min(earth.x, pos.x),
+        maxX: Math.max(earth.x, pos.x),
+        minY: Math.min(earth.y, pos.y),
+        maxY: Math.max(earth.y, pos.y)
+      };
+    }
+
+    // Smoothly fly camera to frame ONE or MULTIPLE highlighted asteroids cleanly!
+    function focusOnTargets(indices) {
+      const valid = (indices || []).filter(i => i >= 0 && i < state.highlighted.length);
+      if (!valid.length) return;
+      const now = performance.now();
+      const earth = getEarthWorldPos(now);
+
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const idx of valid) {
+        const b = getTargetBounds(state.highlighted[idx], idx, now, earth);
+        if (b.minX < minX) minX = b.minX;
+        if (b.maxX > maxX) maxX = b.maxX;
+        if (b.minY < minY) minY = b.minY;
+        if (b.maxY > maxY) maxY = b.maxY;
+      }
+
+      const spanW = Math.max(36, maxX - minX);
+      const spanH = Math.max(36, maxY - minY);
+      const zoomX = (canvas.width * 0.72) / spanW;
+      const zoomY = (canvas.height * 0.70) / spanH;
+      const neededZoom = Math.max(MIN_ZOOM, Math.min(5.0, Math.min(zoomX, zoomY)));
+
+      cam.mode = "target";
+      cam.targetZoom = neededZoom;
+      cam.targetX = (minX + maxX) * 0.5;
+      cam.targetY = (minY + maxY) * 0.5;
       updateCameraButtons();
+    }
+
+    function focusOnTarget(idx) {
+      focusOnTargets([idx]);
     }
 
     function formatSize(meters) {
@@ -1423,13 +1453,15 @@
       const cat = raw.catalog_summary || {};
       const isLive = raw.status === "live" || highlighted.length > 0 || todayDots.length > 0 || hasApod || Boolean(cat.total_known);
 
-      // Detect newly added highlighted asteroid so we auto-focus on it!
-      let newestIdx = -1;
+      // Track newly added asteroids by normalized name (not tag!) so re-tagging old ones never hijacks focus!
+      const normKey = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const newIndices = [];
       highlighted.forEach((a, i) => {
-        const k = `${a.name}::${a.tag}`;
-        if (!knownHighlightKeys.has(k)) newestIdx = i;
+        if (!knownHighlightNames.has(normKey(a.name))) newIndices.push(i);
       });
-      knownHighlightKeys = new Set(highlighted.map(a => `${a.name}::${a.tag}`));
+      const isInitialLoad = !hasLoadedOnce;
+      hasLoadedOnce = true;
+      knownHighlightNames = new Set(highlighted.map(a => normKey(a.name)));
 
       state = {
         live: isLive,
@@ -1457,10 +1489,15 @@
         : "—";
       document.getElementById("statHaz").textContent = state.live ? state.catalog.hazardous_known : "—";
 
-      if (newestIdx >= 0) {
-        selectedIdx = newestIdx;
+      if (newIndices.length > 0 && !isInitialLoad) {
+        // Select the newest added asteroid and frame ALL newly added asteroids cleanly!
+        selectedIdx = newIndices[newIndices.length - 1];
         renderPinsAndInspector();
-        focusOnTarget(newestIdx);
+        focusOnTargets(newIndices);
+      } else if (isInitialLoad && highlighted.length === 1) {
+        selectedIdx = 0;
+        renderPinsAndInspector();
+        focusOnTarget(0);
       } else {
         renderPinsAndInspector();
       }
