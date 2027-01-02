@@ -885,6 +885,9 @@
     // Camera (wide logarithmic zoom from 0.014x [~200 AU!] up to 12.0x [Earth-Moon closeup!])
     const MIN_ZOOM = 0.014;
     const MAX_ZOOM = 12.0;
+    // Restore last camera pose across Live Server auto-reloads so travel animations still fly smoothly from where you were!
+    const CAM_STORAGE_KEY = "madfox_radar_cam_v1";
+    const KNOWN_STORAGE_KEY = "madfox_radar_known_v1";
     let cam = {
       zoom: 0.92,
       targetZoom: 0.92,
@@ -894,6 +897,25 @@
       targetY: 0,
       mode: "inner" // "inner" | "earth" | "outer" | "target" | "free"
     };
+    try {
+      const savedCam = JSON.parse(sessionStorage.getItem(CAM_STORAGE_KEY) || "null");
+      if (savedCam && Number.isFinite(savedCam.zoom) && Number.isFinite(savedCam.x) && Number.isFinite(savedCam.y)) {
+        cam.zoom = cam.targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, savedCam.zoom));
+        cam.x = cam.targetX = savedCam.x;
+        cam.y = cam.targetY = savedCam.y;
+        cam.mode = savedCam.mode || "free";
+      }
+    } catch {}
+    let lastCamSaveMs = 0;
+    function saveCamState(now) {
+      if (now - lastCamSaveMs < 250) return;
+      lastCamSaveMs = now;
+      try {
+        sessionStorage.setItem(CAM_STORAGE_KEY, JSON.stringify({
+          x: cam.x, y: cam.y, zoom: cam.zoom, mode: cam.mode
+        }));
+      } catch {}
+    }
 
     function getEarthWorldPos(now) {
       return getPlanetWorldPos(PLANETS[2], now);
@@ -1030,7 +1052,14 @@
     let lastJsonText = "";
     let loadedAudioSrc = "";
     let knownHighlightNames = new Set();
-    let hasLoadedOnce = false;
+    let hasKnownHistory = false;
+    try {
+      const savedKnown = JSON.parse(sessionStorage.getItem(KNOWN_STORAGE_KEY) || "null");
+      if (Array.isArray(savedKnown)) {
+        knownHighlightNames = new Set(savedKnown);
+        hasKnownHistory = true;
+      }
+    } catch {}
 
     function parseNum(v) {
       if (typeof v === "number" && Number.isFinite(v)) return v;
@@ -1502,15 +1531,18 @@
       const cat = raw.catalog_summary || {};
       const isLive = raw.status === "live" || highlighted.length > 0 || todayDots.length > 0 || hasApod || Boolean(cat.total_known);
 
-      // Track newly added asteroids by normalized name (not tag!) so re-tagging old ones never hijacks focus!
+      // Track newly added asteroids by normalized name (persisted in sessionStorage so Live Server reloads STILL detect what was just added!)
       const normKey = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
       const newIndices = [];
       highlighted.forEach((a, i) => {
         if (!knownHighlightNames.has(normKey(a.name))) newIndices.push(i);
       });
-      const isInitialLoad = !hasLoadedOnce;
-      hasLoadedOnce = true;
+      const hadHistory = hasKnownHistory;
+      hasKnownHistory = true;
       knownHighlightNames = new Set(highlighted.map(a => normKey(a.name)));
+      try {
+        sessionStorage.setItem(KNOWN_STORAGE_KEY, JSON.stringify([...knownHighlightNames]));
+      } catch {}
 
       state = {
         live: isLive,
@@ -1538,13 +1570,22 @@
         : "—";
       document.getElementById("statHaz").textContent = state.live ? state.catalog.hazardous_known : "—";
 
-      if (newIndices.length > 0 && !isInitialLoad) {
-        // Select the newest added asteroid, scroll it into view in the sidebar, lock input for 500ms, and smoothly fly to ALL newly added asteroids!
-        selectedIdx = newIndices[newIndices.length - 1];
+      // Scroll ONLY inside #pinList (never scroll the whole HTML page!)
+      function scrollPinListToActive() {
+        const list = document.getElementById("pinList");
+        const active = list?.querySelector(".pin-item.active");
+        if (!list || !active) return;
+        const targetTop = active.offsetTop - list.offsetTop - (list.clientHeight / 2) + (active.clientHeight / 2);
+        list.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
+      }
+
+      if (newIndices.length > 0 && hadHistory) {
+        // Select the newly added asteroid (first new if prepended, or newest), scroll ONLY #pinList, lock input 500ms, and smoothly fly to ALL newly added asteroids!
+        selectedIdx = newIndices[0];
         renderPinsAndInspector();
-        document.querySelector("#pinList .pin-item.active")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        scrollPinListToActive();
         focusOnTargets(newIndices, { duration: 750, lockInputMs: 500 });
-      } else if (isInitialLoad && highlighted.length === 1) {
+      } else if (!hadHistory && highlighted.length === 1) {
         selectedIdx = 0;
         renderPinsAndInspector();
         focusOnTarget(0, { duration: 650, lockInputMs: 0 });
@@ -1609,6 +1650,7 @@
           ? "TRAVELLING TO TARGET..."
           : "TRUE-SCALE KEPLER: ACTIVE";
       }
+      saveCamState(now);
 
       const modeLabel = cam.mode === "earth"
         ? "TRACKING EARTH"
