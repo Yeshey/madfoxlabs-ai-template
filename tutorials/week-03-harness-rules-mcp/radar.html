@@ -905,7 +905,41 @@
       document.getElementById("btnOuter").classList.toggle("active", cam.mode === "outer");
     }
 
+    let inputLockUntil = 0; // Briefly ignores drag/wheel for 500ms when traveling to a newly added asteroid
+    let camAnim = null;     // Cinematic ease-in-out camera travel animation
+
+    function isInputLocked() {
+      return performance.now() < inputLockUntil;
+    }
+
+    function cancelCamAnim() {
+      camAnim = null;
+    }
+
+    function startCamFlight(endX, endY, endZoom, { duration = 750, lockInputMs = 0 } = {}) {
+      const now = performance.now();
+      cam.targetX = endX;
+      cam.targetY = endY;
+      cam.targetZoom = endZoom;
+      camAnim = {
+        startTime: now,
+        duration,
+        startX: cam.x,
+        startY: cam.y,
+        startLogZ: Math.log(cam.zoom),
+        endX,
+        endY,
+        endLogZ: Math.log(endZoom)
+      };
+      if (lockInputMs > 0) {
+        dragState = null;
+        canvas.classList.remove("dragging");
+        inputLockUntil = Math.max(inputLockUntil, now + lockInputMs);
+      }
+    }
+
     document.getElementById("btnInner").onclick = () => {
+      cancelCamAnim();
       cam.mode = "inner";
       cam.targetZoom = 0.92;
       cam.targetX = 0;
@@ -913,11 +947,13 @@
       updateCameraButtons();
     };
     document.getElementById("btnEarth").onclick = () => {
+      cancelCamAnim();
       cam.mode = "earth";
       cam.targetZoom = 3.2;
       updateCameraButtons();
     };
     document.getElementById("btnOuter").onclick = () => {
+      cancelCamAnim();
       cam.mode = "outer";
       cam.targetZoom = 0.068; // Fits Sun -> Neptune -> Pluto -> Kuiper Belt (50 AU)!
       cam.targetX = 0;
@@ -925,11 +961,13 @@
       updateCameraButtons();
     };
     document.getElementById("btnZoomIn").onclick = () => {
+      cancelCamAnim();
       cam.targetZoom = Math.min(MAX_ZOOM, cam.targetZoom * 1.45);
       if (cam.mode === "inner" || cam.mode === "outer") cam.mode = "free";
       updateCameraButtons();
     };
     document.getElementById("btnZoomOut").onclick = () => {
+      cancelCamAnim();
       cam.targetZoom = Math.max(MIN_ZOOM, cam.targetZoom / 1.45);
       if (cam.mode === "inner" || cam.mode === "outer") cam.mode = "free";
       updateCameraButtons();
@@ -937,6 +975,8 @@
 
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
+      if (isInputLocked()) return;
+      cancelCamAnim();
       const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
       cam.targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cam.targetZoom * factor));
       if (cam.mode === "inner" || cam.mode === "outer" || cam.mode === "target") cam.mode = "free";
@@ -945,15 +985,23 @@
 
     let dragState = null;
     canvas.addEventListener("mousedown", (e) => {
-      dragState = { startX: e.clientX, startY: e.clientY, camX: cam.targetX, camY: cam.targetY, moved: false };
+      if (isInputLocked()) return;
+      cancelCamAnim();
+      dragState = { startX: e.clientX, startY: e.clientY, camX: cam.x, camY: cam.y, moved: false };
       canvas.classList.add("dragging");
     });
     addEventListener("mousemove", (e) => {
       if (!dragState) return;
+      if (isInputLocked()) {
+        dragState = null;
+        canvas.classList.remove("dragging");
+        return;
+      }
       const dx = e.clientX - dragState.startX;
       const dy = e.clientY - dragState.startY;
       if (Math.hypot(dx, dy) > 4) {
         dragState.moved = true;
+        cancelCamAnim();
         cam.mode = "free";
         const rect = canvas.getBoundingClientRect();
         const scaleX = canvas.width / rect.width;
@@ -1185,7 +1233,7 @@
     }
 
     // Smoothly fly camera to frame ONE or MULTIPLE highlighted asteroids cleanly!
-    function focusOnTargets(indices) {
+    function focusOnTargets(indices, opts = {}) {
       const valid = (indices || []).filter(i => i >= 0 && i < state.highlighted.length);
       if (!valid.length) return;
       const now = performance.now();
@@ -1207,14 +1255,15 @@
       const neededZoom = Math.max(MIN_ZOOM, Math.min(5.0, Math.min(zoomX, zoomY)));
 
       cam.mode = "target";
-      cam.targetZoom = neededZoom;
-      cam.targetX = (minX + maxX) * 0.5;
-      cam.targetY = (minY + maxY) * 0.5;
+      startCamFlight((minX + maxX) * 0.5, (minY + maxY) * 0.5, neededZoom, {
+        duration: opts.duration ?? 750,
+        lockInputMs: opts.lockInputMs ?? 0
+      });
       updateCameraButtons();
     }
 
-    function focusOnTarget(idx) {
-      focusOnTargets([idx]);
+    function focusOnTarget(idx, opts = {}) {
+      focusOnTargets([idx], opts);
     }
 
     function formatSize(meters) {
@@ -1490,14 +1539,15 @@
       document.getElementById("statHaz").textContent = state.live ? state.catalog.hazardous_known : "—";
 
       if (newIndices.length > 0 && !isInitialLoad) {
-        // Select the newest added asteroid and frame ALL newly added asteroids cleanly!
+        // Select the newest added asteroid, scroll it into view in the sidebar, lock input for 500ms, and smoothly fly to ALL newly added asteroids!
         selectedIdx = newIndices[newIndices.length - 1];
         renderPinsAndInspector();
-        focusOnTargets(newIndices);
+        document.querySelector("#pinList .pin-item.active")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        focusOnTargets(newIndices, { duration: 750, lockInputMs: 500 });
       } else if (isInitialLoad && highlighted.length === 1) {
         selectedIdx = 0;
         renderPinsAndInspector();
-        focusOnTarget(0);
+        focusOnTarget(0, { duration: 650, lockInputMs: 0 });
       } else {
         renderPinsAndInspector();
       }
@@ -1530,12 +1580,35 @@
         cam.targetY = earth.y;
       }
 
-      // Smooth logarithmic zoom interpolation + smooth pan
-      const logZ = Math.log(cam.zoom);
-      const logTZ = Math.log(cam.targetZoom);
-      cam.zoom = Math.exp(logZ + (logTZ - logZ) * 0.14);
-      cam.x += (cam.targetX - cam.x) * 0.14;
-      cam.y += (cam.targetY - cam.y) * 0.14;
+      if (camAnim) {
+        const rawT = Math.min(1, Math.max(0, (now - camAnim.startTime) / camAnim.duration));
+        // Smooth ease-in-out cubic travel curve
+        const ease = rawT < 0.5
+          ? 4 * rawT * rawT * rawT
+          : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+        cam.x = camAnim.startX + (camAnim.endX - camAnim.startX) * ease;
+        cam.y = camAnim.startY + (camAnim.endY - camAnim.startY) * ease;
+        cam.zoom = Math.exp(camAnim.startLogZ + (camAnim.endLogZ - camAnim.startLogZ) * ease);
+        if (rawT >= 1) {
+          cam.x = camAnim.endX;
+          cam.y = camAnim.endY;
+          cam.zoom = Math.exp(camAnim.endLogZ);
+          camAnim = null;
+        }
+      } else {
+        // Smooth logarithmic zoom interpolation + smooth pan
+        const logZ = Math.log(cam.zoom);
+        const logTZ = Math.log(cam.targetZoom);
+        cam.zoom = Math.exp(logZ + (logTZ - logZ) * 0.14);
+        cam.x += (cam.targetX - cam.x) * 0.14;
+        cam.y += (cam.targetY - cam.y) * 0.14;
+      }
+
+      if (state.live) {
+        document.getElementById("hudRight").textContent = camAnim
+          ? "TRAVELLING TO TARGET..."
+          : "TRUE-SCALE KEPLER: ACTIVE";
+      }
 
       const modeLabel = cam.mode === "earth"
         ? "TRACKING EARTH"
@@ -1996,7 +2069,7 @@
     }
 
     canvas.addEventListener("click", (ev) => {
-      if (dragState?.moved || !blips.length) return;
+      if (isInputLocked() || dragState?.moved || !blips.length) return;
       const rect = canvas.getBoundingClientRect();
       const sx = (ev.clientX - rect.left) * (canvas.width / rect.width);
       const sy = (ev.clientY - rect.top) * (canvas.height / rect.height);
