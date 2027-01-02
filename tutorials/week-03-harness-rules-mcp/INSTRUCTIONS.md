@@ -105,7 +105,7 @@ Whenever the student asks you to install an MCP (such as the **NASA MCP** or the
 Whenever the student asks a specific asteroid question using the NASA MCP, keep it **FAST and SIMPLE** (don't over-call tools or read `radar.html`!):
 1. Find the asteroid (via `nasa_neo` / `jpl_cad`, or pick a real one by name/number like `101955` Bennu, `433` Eros, `1` Ceres, `99942` Apophis).
 2. Make **ONE single fast `jpl_sbdb({ sstr: "..." })` call** — **do NOT pass `phys_par: true`** (that bloats and truncates the response!) and **skip `jpl_horizons`** unless the student specifically asks for an exact timestamped position.
-3. From `jpl_sbdb`'s `orbit.elements`, copy just **5 numbers** (`q` → `perihelion_au`, `ad` → `aphelion_au`, `a` → `semi_major_au`, `e` → `eccentricity`, `(om + w) % 360` → `orbit_angle_deg`) plus `pha` → `hazardous`.
+3. From `jpl_sbdb`'s `orbit` object, copy its **real-time orbital elements**: `q` → `perihelion_au`, `ad` → `aphelion_au`, `a` → `semi_major_au`, `e` → `eccentricity`, `(om + w) % 360` → `orbit_angle_deg`, `orbit.epoch` → `epoch_jd`, `ma` → `mean_anomaly_deg`, `n` → `mean_motion_deg_day`, plus `pha` → `hazardous`.
 4. Answer clearly in kid-friendly words, AND **APPEND** that asteroid to **`highlighted_asteroids`** in `tutorials/week-03-harness-rules-mcp/space_data.json` (keeping any previously highlighted asteroids!):
 
 ```json
@@ -123,10 +123,13 @@ Whenever the student asks a specific asteroid question using the NASA MCP, keep 
   "semi_major_au": 1.126,
   "eccentricity": 0.204,
   "orbit_angle_deg": 68.3,
+  "epoch_jd": 2455562.5,
+  "mean_anomaly_deg": 101.70,
+  "mean_motion_deg_day": 0.8245,
   "fact": "NASA's OSIRIS-REx spacecraft touched down on Bennu and brought real space rocks back to Earth in 2023!"
 }
 ```
-*(Tip: Setting `miss_distance_km`, `lunar_distance`, `speed_kps`, or `sun_distance_au` to **`null`** is 100% fine whenever you don't already have them from `nasa_neo` — `radar.html` automatically plots the real Keplerian ellipse, marks perihelion `q`, calculates its orbital speed with vis-viva physics, and flies the camera straight to frame the whole orbit!)*
+*(Tip: Including `epoch_jd`, `mean_anomaly_deg`, and `mean_motion_deg_day` from `jpl_sbdb` lets `radar.html` place every asteroid at its **exact real-time position in space right now** and time-warp it accurately alongside the planets! Leaving `miss_distance_km`, `lunar_distance`, `speed_kps`, or `sun_distance_au` as `null` is 100% fine — `radar.html` auto-computes orbital speed via vis-viva physics and smoothly flies the camera straight to the new orbit!)*
 - **Closest to Lisbon / Closest to Earth today:** Use `nasa_neo` for today's feed, find the smallest miss distance, explain why Earth is tiny compared to space (so the closest asteroid to Earth right now IS the closest one to Lisbon!), and highlight it with `"tag": "CLOSEST TO LISBON"` (or `"CLOSEST TODAY"`), `"zone": "near"`.
 - **Biggest asteroid (today/this week OR whole Solar System):**
   - For biggest passing Earth today/this week: check `nasa_neo` (`start_date` to +6 days) and pick the largest diameter!

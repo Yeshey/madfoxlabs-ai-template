@@ -262,6 +262,15 @@
     .hud-bl { bottom: 8px; left: 8px; border-width: 0 0 2px 2px; border-radius: 0 0 0 3px; }
     .hud-br { bottom: 8px; right: 8px; border-width: 0 2px 2px 0; border-radius: 0 0 3px 0; }
 
+    .time-controls {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      gap: 4px;
+      z-index: 4;
+      flex-wrap: wrap;
+    }
     .zoom-controls {
       position: absolute;
       top: 12px;
@@ -616,6 +625,14 @@
           <span class="hud-corner hud-bl"></span>
           <span class="hud-corner hud-br"></span>
 
+          <div class="time-controls">
+            <button type="button" id="btnLive" class="hud-btn active" title="True 1x real-time Solar System">&#x25CF; LIVE</button>
+            <button type="button" id="btn1d" class="hud-btn" title="1 day per second">1d/s</button>
+            <button type="button" id="btn15d" class="hud-btn" title="15 days per second">15d/s</button>
+            <button type="button" id="btn90d" class="hud-btn" title="90 days per second">90d/s</button>
+            <button type="button" id="btnNow" class="hud-btn" title="Jump back to real-time NOW">&#x21BA; NOW</button>
+          </div>
+
           <div class="zoom-controls">
             <button type="button" id="btnInner" class="hud-btn active" title="Sun to Main Asteroid Belt">&#x2600;&#xFE0F; Inner</button>
             <button type="button" id="btnEarth" class="hud-btn" title="Zoom in on Earth's orbit">&#x1F30D; Earth</button>
@@ -747,15 +764,27 @@
     const PX_PER_AU = 72; // True linear scale! 1 AU = 72 world px
     const auToPx = (au) => au * PX_PER_AU;
 
-    // Calm Keplerian orbital speed: Earth completes 1 orbit in ~20 minutes visually
-    // Every other body obeys true Kepler's 3rd Law: omega = EARTH_OMEGA / a^1.5
-    const EARTH_OMEGA = (Math.PI * 2) / (20 * 60 * 1000);
-    const keplerOmega = (au) => EARTH_OMEGA / Math.pow(Math.max(0.25, au), 1.5);
+    // Unified real-time / time-warp Solar System clock (defaults to LIVE 1x real time!)
+    const INIT_WALL_MS = Date.now();
+    const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
+    const msToJD = (ms) => ms / 86400000 + 2440587.5;
+    let simMs = Date.now();
+    let simDaysPerSec = 0; // 0 = LIVE 1x real time; >0 = time-warp days per second
+    let lastFrameWallMs = null;
+
+    function updateTimeButtons() {
+      document.getElementById("btnLive").classList.toggle("active", simDaysPerSec === 0);
+      document.getElementById("btn1d").classList.toggle("active", simDaysPerSec === 1);
+      document.getElementById("btn15d").classList.toggle("active", simDaysPerSec === 15);
+      document.getElementById("btn90d").classList.toggle("active", simDaysPerSec === 90);
+    }
+    document.getElementById("btnLive").onclick = () => { simDaysPerSec = 0; simMs = Date.now(); updateTimeButtons(); };
+    document.getElementById("btn1d").onclick   = () => { simDaysPerSec = 1;  updateTimeButtons(); };
+    document.getElementById("btn15d").onclick  = () => { simDaysPerSec = 15; updateTimeButtons(); };
+    document.getElementById("btn90d").onclick  = () => { simDaysPerSec = 90; updateTimeButtons(); };
+    document.getElementById("btnNow").onclick  = () => { simDaysPerSec = 0; simMs = Date.now(); updateTimeButtons(); };
 
     // Real NASA/JPL J2000 Keplerian orbital elements for all 8 planets + Pluto!
-    // (a = semi-major axis AU, e = eccentricity, varpi = longitude of perihelion deg, L0 = J2000 mean longitude deg, periodDays)
-    const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
-    const DAYS_SINCE_J2000 = (Date.now() - J2000_MS) / 86400000;
     const PLANETS = [
       { name: "Mercury", a: 0.3871, e: 0.2056, varpi: 77.46,  L0: 252.25, periodDays: 87.969,   r: 2.5, color: "#94a3b8" },
       { name: "Venus",   a: 0.7233, e: 0.0068, varpi: 131.53, L0: 181.98, periodDays: 224.701,  r: 3.5, color: "#fcd34d" },
@@ -770,21 +799,25 @@
       const phi = (pl.varpi * Math.PI) / 180;
       const b = pl.a * Math.sqrt(1 - pl.e * pl.e);
       const M_J2000 = ((pl.L0 - pl.varpi) * Math.PI) / 180;
-      const M0 = M_J2000 + (DAYS_SINCE_J2000 / pl.periodDays) * Math.PI * 2;
-      return { ...pl, au: pl.a, b, phi, M0 };
+      return { ...pl, au: pl.a, b, phi, M_J2000 };
     });
 
     // Solve Kepler's equation M = E - e*sin(E) via Newton-Raphson (5 steps = machine precision!)
     function solveKepler(M, e) {
-      let E = M;
-      for (let k = 0; k < 5; k++) {
-        E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+      // Wrap M into [-pi, pi] for fast, rock-solid convergence at any epoch/date
+      const twoPi = Math.PI * 2;
+      let mWrap = ((M % twoPi) + twoPi) % twoPi;
+      if (mWrap > Math.PI) mWrap -= twoPi;
+      let E = mWrap;
+      for (let k = 0; k < 6; k++) {
+        E -= (E - e * Math.sin(E) - mWrap) / (1 - e * Math.cos(E));
       }
       return E;
     }
 
-    function getPlanetWorldPos(pl, now) {
-      const M = pl.M0 + now * keplerOmega(pl.a);
+    function getPlanetWorldPos(pl, atMs) {
+      const daysSinceJ2000 = (atMs - J2000_MS) / 86400000;
+      const M = pl.M_J2000 + (daysSinceJ2000 / pl.periodDays) * Math.PI * 2;
       const E = solveKepler(M, pl.e);
       const lx = pl.a * (Math.cos(E) - pl.e);
       const ly = pl.b * Math.sin(E);
@@ -795,7 +828,9 @@
       return { x: wx, y: wy, ang: Math.atan2(wy, wx), r: Math.hypot(wx, wy) };
     }
 
-    const JUPITER_INIT_ANG = getPlanetWorldPos(PLANETS[4], 0).ang;
+    // Real Keplerian angular velocity in radians per simulated day: 2*pi / (365.256 * a^1.5)
+    const keplerRadPerDay = (au) => (Math.PI * 2) / (365.256 * Math.pow(Math.max(0.2, au), 1.5));
+    const JUPITER_INIT_ANG = getPlanetWorldPos(PLANETS[4], INIT_WALL_MS).ang;
 
     function mulberry32(seed) {
       return function() {
@@ -828,7 +863,7 @@
         ecc: 0.02 + rand() * 0.1,
         periAng: rand() * Math.PI * 2,
         angle0: rand() * Math.PI * 2,
-        omega: keplerOmega(au),
+        radPerDay: keplerRadPerDay(au),
         size: 0.7 + rand() * 1.3,
         hue: beltColors[Math.floor(rand() * beltColors.length)],
         alpha: 0.22 + rand() * 0.54
@@ -843,7 +878,7 @@
         ecc: 0.12 + rand() * 0.28,
         periAng: rand() * Math.PI * 2,
         angle0: rand() * Math.PI * 2,
-        omega: keplerOmega(au),
+        radPerDay: keplerRadPerDay(au),
         size: 0.8 + rand() * 1.15,
         hue: rand() > 0.25 ? "#38bdf8" : "#67e8f9",
         alpha: 0.24 + rand() * 0.48
@@ -859,7 +894,7 @@
         ecc: 0.03,
         periAng: 0,
         angle0: JUPITER_INIT_ANG + side + (rand() - 0.5) * 0.38,
-        omega: keplerOmega(5.2),
+        radPerDay: keplerRadPerDay(5.2),
         size: 0.85 + rand() * 1.1,
         hue: "#fcd34d",
         alpha: 0.28 + rand() * 0.44
@@ -875,7 +910,7 @@
         ecc: 0.04 + rand() * 0.15,
         periAng: rand() * Math.PI * 2,
         angle0: rand() * Math.PI * 2,
-        omega: keplerOmega(au),
+        radPerDay: keplerRadPerDay(au),
         size: 0.8 + rand() * 1.25,
         hue: rand() > 0.4 ? "#93c5fd" : "#c4b5fd",
         alpha: 0.22 + rand() * 0.45
@@ -917,8 +952,8 @@
       } catch {}
     }
 
-    function getEarthWorldPos(now) {
-      return getPlanetWorldPos(PLANETS[2], now);
+    function getEarthWorldPos(atMs) {
+      return getPlanetWorldPos(PLANETS[2], atMs);
     }
 
     function updateCameraButtons() {
@@ -1108,22 +1143,48 @@
 
       if (a != null && e != null && q != null && Q != null) {
         const b = a * Math.sqrt(Math.max(0.0001, 1 - e * e));
-        // Current distance from Sun (AU) to place the asteroid at its real point on the ellipse today
+        const epochJD = parseNum(raw.epoch_jd ?? raw.epoch);
+        const maDeg = parseNum(raw.mean_anomaly_deg ?? raw.ma);
+        const perDays = parseNum(raw.period_days ?? raw.per);
+        let nDegPerDay = parseNum(raw.mean_motion_deg_day ?? raw.n);
+        if (nDegPerDay == null) {
+          nDegPerDay = (perDays != null && perDays > 0)
+            ? (360 / perDays)
+            : (0.9856076686 / Math.pow(Math.max(0.05, a), 1.5)); // True Gaussian/Kepler mean motion!
+        }
+
+        // Exact real-time anomaly from JPL epoch + ma, OR fallback from sun_distance_au / rNow
         let rNow = sunAU != null && sunAU > 0
           ? sunAU
           : (distAUFromKm != null && distAUFromKm >= 1.5
             ? distAUFromKm
             : (q <= 1.1 && Q >= 0.9 ? 1.0 : a));
         rNow = Math.max(q, Math.min(Q, rNow));
-        const pSemi = a * (1 - e * e);
-        const cosNu = e > 0.001 ? Math.max(-1, Math.min(1, (pSemi / rNow - 1) / e)) : 1;
-        const nu0 = Math.acos(cosNu) * (idx % 2 === 0 ? 1 : -1);
-        const E0 = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin(nu0 / 2), Math.sqrt(1 + e) * Math.cos(nu0 / 2));
-        const M0 = E0 - e * Math.sin(E0);
+
+        let M0;
+        let hasRealEpoch = false;
+        if (epochJD != null && maDeg != null) {
+          hasRealEpoch = true;
+          M0 = (maDeg * Math.PI) / 180;
+          // Also compute live current rNow for speed/info accuracy
+          const mNow = ((maDeg + nDegPerDay * (msToJD(simMs) - epochJD)) * Math.PI) / 180;
+          const eNow = solveKepler(mNow, e);
+          rNow = Math.hypot(a * (Math.cos(eNow) - e), b * Math.sin(eNow));
+        } else {
+          const pSemi = a * (1 - e * e);
+          const cosNu = e > 0.001 ? Math.max(-1, Math.min(1, (pSemi / rNow - 1) / e)) : 1;
+          const nu0 = Math.acos(cosNu) * (idx % 2 === 0 ? 1 : -1);
+          const E0 = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin(nu0 / 2), Math.sqrt(1 + e) * Math.cos(nu0 / 2));
+          M0 = E0 - e * Math.sin(E0);
+        }
+
         const phi = angleDeg != null ? (angleDeg * Math.PI) / 180 : (2.1 + idx * 1.05);
         return {
           kind: "ellipse",
           a, b, e, q, Q, phi, M0,
+          hasRealEpoch,
+          epochJD: hasRealEpoch ? epochJD : msToJD(INIT_WALL_MS),
+          nRadPerDay: (nDegPerDay * Math.PI) / 180,
           au: rNow,
           earthDistAU: distAUFromKm != null && distAUFromKm < 1.5 ? distAUFromKm : null
         };
@@ -1196,10 +1257,12 @@
       return { name, tag, diameterM, missKm, lunarDist, speedKps, hazardous, fact, orbit };
     }
 
-    function getTargetWorldPos(a, idx, now, earth) {
+    function getTargetWorldPos(a, idx, atMs, earth) {
+      const jdAt = msToJD(atMs);
+      const simDaysElapsed = (atMs - INIT_WALL_MS) / 86400000;
       if (a.orbit.kind === "ellipse") {
         const o = a.orbit;
-        const M = o.M0 + now * keplerOmega(o.a);
+        const M = o.M0 + o.nRadPerDay * (jdAt - o.epochJD);
         const E = solveKepler(M, o.e);
         const lx = o.a * (Math.cos(E) - o.e);
         const ly = o.b * Math.sin(E);
@@ -1211,7 +1274,7 @@
       }
       if (a.orbit.kind === "heliocentric") {
         const seedAng = 2.45 + (idx * 1.17);
-        const ang = seedAng + now * keplerOmega(a.orbit.au);
+        const ang = seedAng + simDaysElapsed * keplerRadPerDay(a.orbit.au);
         const r = auToPx(a.orbit.au);
         return { x: Math.cos(ang) * r, y: Math.sin(ang) * r, sunDistAU: a.orbit.au };
       }
@@ -1220,15 +1283,15 @@
       const b = bearings[idx % bearings.length];
       const r = auToPx(a.orbit.earthDistAU);
       const speedRatio = a.speedKps != null ? (a.speedKps / 29.78) : 0.5;
-      const drift = Math.sin(now * EARTH_OMEGA * 0.5 * speedRatio + idx) * 0.04;
+      const drift = Math.sin(simDaysElapsed * 0.03 * speedRatio + idx) * 0.04;
       const wx = earth.x + Math.cos(b + drift) * r;
       const wy = earth.y + Math.sin(b + drift) * r;
       return { x: wx, y: wy, sunDistAU: Math.hypot(wx, wy) / PX_PER_AU };
     }
 
     // Compute exact world-space bounding box for one target (so framing never cuts off ellipses or lands in random empty space!)
-    function getTargetBounds(a, idx, now, earth) {
-      const pos = getTargetWorldPos(a, idx, now, earth);
+    function getTargetBounds(a, idx, atMs, earth) {
+      const pos = getTargetWorldPos(a, idx, atMs, earth);
       if (a.orbit.kind === "ellipse") {
         const o = a.orbit;
         const cx = -o.a * o.e * Math.cos(o.phi) * PX_PER_AU;
@@ -1265,12 +1328,11 @@
     function focusOnTargets(indices, opts = {}) {
       const valid = (indices || []).filter(i => i >= 0 && i < state.highlighted.length);
       if (!valid.length) return;
-      const now = performance.now();
-      const earth = getEarthWorldPos(now);
+      const earth = getEarthWorldPos(simMs);
 
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       for (const idx of valid) {
-        const b = getTargetBounds(state.highlighted[idx], idx, now, earth);
+        const b = getTargetBounds(state.highlighted[idx], idx, simMs, earth);
         if (b.minX < minX) minX = b.minX;
         if (b.maxX > maxX) maxX = b.maxX;
         if (b.minY < minY) minY = b.minY;
@@ -1613,9 +1675,28 @@
     function drawHeliocentric(now) {
       const w = canvas.width;
       const h = canvas.height;
-      const jdNow = Date.now() / 86400000 + 2440587.5;
 
-      const earth = getEarthWorldPos(now);
+      // Advance unified real-time / time-warp clock
+      if (lastFrameWallMs == null) lastFrameWallMs = now;
+      const dtSec = Math.min(0.1, Math.max(0, (now - lastFrameWallMs) / 1000));
+      lastFrameWallMs = now;
+      if (simDaysPerSec === 0) {
+        simMs = Date.now();
+      } else {
+        simMs += dtSec * simDaysPerSec * 86400000;
+      }
+      const simDaysElapsed = (simMs - INIT_WALL_MS) / 86400000;
+
+      // Update live UTC / Time-Warp clock in header
+      if (state.live) {
+        const dObj = new Date(simMs);
+        const iso = dObj.toISOString();
+        document.getElementById("dateTag").textContent = simDaysPerSec === 0
+          ? `UTC LIVE: ${iso.slice(0, 10)} ${iso.slice(11, 19)}`
+          : `SIM (${simDaysPerSec}d/s): ${iso.slice(0, 10)}`;
+      }
+
+      const earth = getEarthWorldPos(simMs);
       if (cam.mode === "earth") {
         cam.targetX = earth.x;
         cam.targetY = earth.y;
@@ -1648,7 +1729,7 @@
       if (state.live) {
         document.getElementById("hudRight").textContent = camAnim
           ? "TRAVELLING TO TARGET..."
-          : "TRUE-SCALE KEPLER: ACTIVE";
+          : (simDaysPerSec === 0 ? "REAL-TIME 1X KEPLER" : `TIME WARP: ${simDaysPerSec} DAYS/SEC`);
       }
       saveCamState(now);
 
@@ -1791,7 +1872,7 @@
         for (const rock of beltRocks) {
           const rPxEst = auToPx(rock.au) * cam.zoom;
           if (rPxEst < 3 || rPxEst > 2200) continue;
-          const ang = rock.angle0 + now * rock.omega;
+          const ang = rock.angle0 + simDaysElapsed * rock.radPerDay;
           const rWorld = auToPx(rock.au) * (1 - rock.ecc * Math.cos(ang - rock.periAng));
           const p = worldToScreen(Math.cos(ang) * rWorld, Math.sin(ang) * rWorld, w, h);
           if (p.x < -3 || p.x > w + 3 || p.y < -3 || p.y > h + 3) continue;
@@ -1828,7 +1909,7 @@
       PLANETS.forEach((pl) => {
         const orbitPx = auToPx(pl.a) * cam.zoom;
         if (orbitPx < 7) return; // Too tiny near Sun when zoomed out to 130 AU
-        const wPos = getPlanetWorldPos(pl, now);
+        const wPos = getPlanetWorldPos(pl, simMs);
         const p = worldToScreen(wPos.x, wPos.y, w, h);
         if (p.x < -30 || p.x > w + 30 || p.y < -30 || p.y > h + 30) return;
         const pr = Math.max(2.6, pl.r * Math.min(1.5, Math.max(0.75, Math.pow(cam.zoom, 0.16))));
@@ -1851,7 +1932,7 @@
             ctx.lineWidth = 1;
             ctx.stroke();
             ctx.setLineDash([]);
-            const moonAng = now * (EARTH_OMEGA * 13.37);
+            const moonAng = ((simMs - J2000_MS) / 86400000 / 27.3217) * Math.PI * 2;
             ctx.beginPath();
             ctx.arc(p.x + Math.cos(moonAng) * moonOrbitPx, p.y + Math.sin(moonAng) * moonOrbitPx, 2.1, 0, Math.PI * 2);
             ctx.fillStyle = "#e2e8f0";
@@ -1908,7 +1989,7 @@
 
         // Precompute screen positions & themes so we can draw ellipses, reticles, and collision-free labels cleanly
         const items = state.highlighted.map((a, i) => {
-          const wPos = getTargetWorldPos(a, i, now, earth);
+          const wPos = getTargetWorldPos(a, i, simMs, earth);
           const p = worldToScreen(wPos.x, wPos.y, w, h);
           const theme = tagTheme(a);
           const color = theme === "danger" ? "#ef4444" : (theme === "gold" ? "#fbbf24" : "#38bdf8");
